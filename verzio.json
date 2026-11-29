@@ -1,7 +1,7 @@
 {
   "megjegyzes": "A SuperDL Android stabil frissítési jelzője.",
-  "verzio": "1.90.1",
-  "letoltes": "https://github.com/korosmezeydavid/SuperDL-Android/releases/download/v1.90.1/SuperDL.apk",
-  "kiadva": "2026-11-20",
-  "ujdonsagok": "Söpréses útvonalszerkesztés, a kártyajátékok utolsó eseményének megismétlése hosszú érintéssel, valamint névnapkeresés a naptárban."
+  "verzio": "1.92.0",
+  "letoltes": "https://github.com/korosmezeydavid/SuperDL-Android/releases/download/v1.92.0/SuperDL.apk",
+  "kiadva": "2026-11-29",
+  "ujdonsagok": "Saját gesztusprofil: üres lapról vagy mintából, fel és le a kész mozdulatok között, jobbra a parancs. A nyilvános csomagban nincs Telegram. Első telepítésre tartalék készülék ajánlott."
 }
