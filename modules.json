@@ -146,12 +146,12 @@
       "category": "Könyvek",
       "description": "HASZNÁLATRA KÉSZ MAGYAR HANGCSOMAG: a teljes offline telepítő 40 profilt hoz a motorokkal és hangadatokkal együtt: Piper Anna, Berta, Imre; tíz Supertonic 3 profil; 24 Multivox; MOSS Ava/Bella és MBROLA HU1. Nincs külön Python- vagy motorletöltés. A meglévő saját FlexVoice Zita és Péter automatikusan felismerhető, telefonos változataikkal együtt. A magyar hangok egy közös választóban érhetők el a könyvolvasóban és az MP3-készítőben. A források és licencek megmaradnak. A kisebb modul-ZIP az adaptereket frissíti, a teljes hangcsomag telepítője tartalmazza a modelleket.",
       "latest": {
-        "version": "1.5.1",
+        "version": "1.5.2",
         "min_core_api": "1.0",
         "min_core_version": "4.6.13",
-        "url": "https://github.com/korosmezeydavid/SuperDL/releases/download/mod-konyvek-1.5.1/konyvek-1.5.1.zip",
-        "sha256": "e2a2749fac13d11fd0776ea7134f0b7fd0e5224351b41a87bac7a247f6e9a841",
-        "size": 86104
+        "url": "https://github.com/korosmezeydavid/SuperDL/releases/download/mod-konyvek-1.5.2/konyvek-1.5.2.zip",
+        "sha256": "2619aab84348840270dd667ac4ad30945822b279dfaee6d39cc21bfef21e77b4",
+        "size": 86806
       }
     },
     {

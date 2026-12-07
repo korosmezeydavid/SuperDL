@@ -41,7 +41,7 @@ def ensure_bridge():
         if root and (root/'multivox_setup.py').is_file():
             # Native rendering may use an existing local installation too.
             target=root/'models/retro/multivox/runtime'
-        else:raise FileNotFoundError('Előbb add hozzá az eredeti Multivox csomagot a Magyar hangok és források ablakban.')
+        else:raise FileNotFoundError('A Multivox motor hiányzik. A Könyvek menü Super TTS pontjában válaszd a Teljes hangcsomag telepítését, majd indítsd újra a SuperDL-t.')
     binary=target/'multivox_bridge.exe'
     # Our own host lives beside the original DLL; no original file is modified.
     if not binary.is_file() or binary.stat().st_mtime<source.stat().st_mtime:

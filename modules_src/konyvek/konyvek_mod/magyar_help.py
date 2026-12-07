@@ -28,6 +28,15 @@ MI A KÜLÖNBSÉG A KÉT CSOMAG KÖZÖTT?
 A teljes magyar hangcsomag telepítője a hangokat és a motorokat is hozza.
 A kicsi Könyvek modul-ZIP csak a programrész frissítése. Ha csak ezt kaptad,
 telepítsd egyszer a teljes magyar hangcsomagot; utána nincs külön töltögetés.
+
+A SuperDL Modulkezelőjében telepítsd a Super TTS modult, ha még hiányzik.
+Ezután a Könyvek → Super TTS – magyar hangok ablakban válaszd a
+Teljes hangcsomag telepítése gombot. A letöltés 824 MB, a telepítéshez
+kb. 3 GB szabad hely ajánlott. A sikerüzenet után indítsd újra a SuperDL-t.
+A hanglistában a „nincs csatlakoztatva” jelzés azt mutatja, hogy a hanghoz
+szükséges fájlokat a program még nem találja. A Multivox kézi importálása
+csak a már meglévő eredeti telepítőhöz kell.
+
 A későbbi modulfrissítések a hangokat a gépen hagyják.
 A Sherpa külön letöltője azoknak maradt meg, akik csak egy-egy hangot kérnek.
 

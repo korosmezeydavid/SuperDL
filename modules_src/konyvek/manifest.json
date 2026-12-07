@@ -1,7 +1,7 @@
 {
   "id": "konyvek",
   "name": "Könyvek",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "entry": "konyvek_mod",
   "category": "Könyvek",
   "description": "HASZNÁLATRA KÉSZ MAGYAR HANGCSOMAG: a teljes offline telepítő 40 profilt hoz a motorokkal és hangadatokkal együtt: Piper Anna, Berta, Imre; tíz Supertonic 3 profil; 24 Multivox; MOSS Ava/Bella és MBROLA HU1. Nincs külön Python- vagy motorletöltés. A meglévő saját FlexVoice Zita és Péter automatikusan felismerhető, telefonos változataikkal együtt. A magyar hangok egy közös választóban érhetők el a könyvolvasóban és az MP3-készítőben. A források és licencek megmaradnak. A kisebb modul-ZIP az adaptereket frissíti, a teljes hangcsomag telepítője tartalmazza a modelleket.",

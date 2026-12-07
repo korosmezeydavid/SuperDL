@@ -4,11 +4,17 @@ from pathlib import Path
 import wx
 from . import magyar_catalog as catalog,valaszto
 
+PACK_ROUTE = 'Könyvek → Super TTS – magyar hangok → Teljes hangcsomag telepítése'
+
+
 def show(parent):
     dialog=wx.Dialog(parent,title='Magyar hangok és források',size=(850,650),style=wx.DEFAULT_DIALOG_STYLE|wx.RESIZE_BORDER)
     box=wx.BoxSizer(wx.VERTICAL)
-    info=wx.StaticText(dialog,label='A hangok eredeti készítőjét és felhasználási feltételeit minden hangnál feltüntetjük. A nyílt, az ingyenes és a saját engedélyköteles hang külön jelzést kap. Az eSpeak hangja nem kerül a listába.')
+    info=wx.StaticText(dialog,label='A hangok eredeti készítőjét és felhasználási feltételeit minden hangnál feltüntetjük. A nyílt, az ingyenes és a saját engedélyköteles hang külön jelzést kap. A Multivox hangokat a teljes hangcsomag telepíti. A kézi import a már meglévő eredeti telepítőhöz való.')
     info.Wrap(780);box.Add(info,0,wx.ALL,10)
+    install_help = wx.StaticText(dialog, label=PACK_ROUTE + '. Ezután indítsd újra a SuperDL-t.')
+    install_help.Wrap(780)
+    box.Add(install_help, 0, wx.LEFT|wx.RIGHT|wx.BOTTOM, 10)
     box.Add(wx.StaticText(dialog,label='&Hanglista:'),0,wx.LEFT,10)
     voices=wx.ListBox(dialog);voices.SetName('Magyar hangok, eredet és elérhetőség');box.Add(voices,1,wx.EXPAND|wx.ALL,10)
     box.Add(wx.StaticText(dialog,label='&Forrás és felhasználási feltételek:'),0,wx.LEFT,10)
@@ -16,7 +22,7 @@ def show(parent):
     own=wx.CheckBox(dialog,label='Saját, külön engedélyhez kötött régi hangok meg&jelenítése')
     own.SetValue(bool(catalog.settings().get('include_own',False)));box.Add(own,0,wx.ALL,10)
     buttons=wx.BoxSizer(wx.HORIZONTAL)
-    mv=wx.Button(dialog,label='&Multivox csomag hozzáadása…');mv.SetName('Eredeti Multivox csomag hozzáadása')
+    mv=wx.Button(dialog,label='&Multivox kézi importálása…');mv.SetName('Meglévő eredeti Multivox telepítő kézi importálása')
     collection=wx.Button(dialog,label='Saját hanggyűjtemény &csatlakoztatása…');collection.SetName('Saját vágólap-felolvasó hanggyűjteményének csatlakoztatása')
     buttons.Add(mv,0,wx.RIGHT,8);buttons.Add(collection,0);box.Add(buttons,0,wx.ALL,10)
     status=wx.TextCtrl(dialog,value='A lista elérhető. A részleteket Tabbal éred el.',style=wx.TE_READONLY);status.SetName('Hangkezelés állapota');box.Add(status,0,wx.EXPAND|wx.ALL,10)
@@ -48,7 +54,7 @@ def show(parent):
         except Exception as exc:announce(str(exc))
     busy=[False];closing=[False]
     def add_multivox(event):
-        folder=valaszto.egy_mappa(dialog,'A fejlesztőtől kapott Multivox4_teljes mappája')
+        folder=valaszto.egy_mappa(dialog,'A már meglévő eredeti Multivox 4 telepítő mappája')
         if not folder:return
         busy[0]=True;mv.Disable();collection.Disable();announce('Az eredeti Multivox csomag előkészítése…')
         def finish(error):
@@ -59,7 +65,8 @@ def show(parent):
             try:
                 from .magyar_pack import import_multivox,ensure_bridge
                 import_multivox(folder);ensure_bridge();error=''
-            except Exception as exc:error=str(exc)
+            except Exception as exc:
+                error = str(exc) + '\nA teljes csomag telepítése: ' + PACK_ROUTE + '.'
             wx.CallAfter(finish,error)
         threading.Thread(target=work,daemon=True).start()
     voices.Bind(wx.EVT_LISTBOX,selected);own.Bind(wx.EVT_CHECKBOX,toggle);mv.Bind(wx.EVT_BUTTON,add_multivox);collection.Bind(wx.EVT_BUTTON,add_collection)
