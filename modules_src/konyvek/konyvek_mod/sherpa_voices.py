@@ -43,7 +43,7 @@ class SherpaVoice:
 
 def home_root() -> Path:
     """A SuperDL saját hang- és motormappája. Ide töltjük, ha a gépen még nincs."""
-    return Path.home() / ".superdl" / "sherpa"
+    return Path(os.environ["SUPERDL_SHERPA_HOME"]) if os.environ.get("SUPERDL_SHERPA_HOME") else Path.home() / ".superdl" / "sherpa"
 
 
 def voice_roots() -> list[Path]:
@@ -205,8 +205,8 @@ def _piper_source(cfg_path: Path) -> str:
 
 def _supertonic_voices(cfg_path: Path, data: dict) -> list[SherpaVoice]:
     speakers = data.get("speakers") or {"0": "Speaker 1"}
-    source = ("Supertonic 3, Supertone Inc., MIT licenc (a modell mappájának "
-              "LICENSE fájlja). Nyílt hang, a sherpa-onnx (Apache 2.0) "
+    source = ("Supertonic 3, Supertone Inc., OpenRAIL-M modelllicenc (a modell mappájának "
+              "LICENSE fájlja és https://huggingface.co/Supertone/supertonic-3). A mintakód MIT, a modell használati feltételeket tartalmaz. A sherpa-onnx (Apache 2.0) "
               "futtatja a saját gépedről. Magyar szövegre van állítva.")
     out = []
     for key in sorted(speakers, key=lambda k: int(k) if str(k).isdigit() else 0):
@@ -215,7 +215,7 @@ def _supertonic_voices(cfg_path: Path, data: dict) -> list[SherpaVoice]:
         except (TypeError, ValueError):
             continue
         cimke = _beszelo(str(speakers[key]), sid)
-        label = ("%s, %s. Forrás: Supertone Inc., MIT. Magyar szövegre állítva."
+        label = ("%s, %s. Forrás: Supertone Inc., OpenRAIL-M modell. Magyar szövegre állítva."
                  % (str(data.get("name") or "Supertonic 3"), cimke))
         out.append(SherpaVoice("supertonic", str(cfg_path), sid, "hu", label, source, True))
     return out
@@ -577,7 +577,7 @@ OFFERS: tuple[VoiceOffer, ...] = (
                "Imre, magyar férfi hang (Piper, CC0, kb. 61 MB)",
                "piper", False, 61),
     VoiceOffer("sherpa-onnx-supertonic-3-tts-int8-2026-05-11",
-               "Supertonic 3, tíz beszélő (MIT, kb. 140 MB)",
+               "Supertonic 3, tíz beszélő (OpenRAIL-M modell, kb. 140 MB)",
                "supertonic", False, 140),
 )
 

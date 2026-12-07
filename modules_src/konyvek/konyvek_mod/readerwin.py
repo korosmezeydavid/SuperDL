@@ -27,7 +27,9 @@ _HANGMINTA = (
     "Figyelj ide! "
     "Így szoktam kérdezni?"
 )
-READ_ENGINE_KEYS = [k for k in ("sherpa", "sapi", "edge") if k in tts.ENGINES]
+from .magyar_catalog import ensure as ensure_magyar, home as magyar_home
+ensure_magyar()
+READ_ENGINE_KEYS = [k for k in ("sherpa", "magyar_helyi", "sapi", "edge") if k in tts.ENGINES]
 WILDCARD = ("Könyvek|*.txt;*.docx;*.epub;*.pdf|Szöveg (*.txt)|*.txt|"
             "Word (*.docx)|*.docx|EPUB (*.epub)|*.epub|PDF (*.pdf)|*.pdf|"
             "Minden fájl|*.*")
@@ -57,6 +59,10 @@ TIPP
 A magyar Edge hang szép és ingyenes (internet kell). Offline a gépeden lévő
 Sherpa-hangok (Piper Anna, Berta, Imre és a Supertonic) és a SAPI magyar hang
 is megy. A Sherpa-sorokban a készítő és a licenc is benne van."""
+
+
+from .magyar_help import HANGOK_HELP
+HELP += "\n\n" + HANGOK_HELP
 
 
 class _BookmarkDialog(wx.Dialog):
@@ -186,7 +192,7 @@ class ReaderFrame(wx.Frame):
         self.engine_ch = wx.Choice(
             p, choices=[tts.ENGINES[k].name for k in READ_ENGINE_KEYS])
         self.engine_ch.SetSelection(
-            READ_ENGINE_KEYS.index("edge") if "edge" in READ_ENGINE_KEYS else 0)
+            READ_ENGINE_KEYS.index("magyar_helyi") if magyar_home().joinpath("READY.json").is_file() else READ_ENGINE_KEYS.index("edge") if "edge" in READ_ENGINE_KEYS else 0)
         self.engine_ch.SetName("Felolvasó motor")
         self.engine_ch.Bind(wx.EVT_CHOICE, lambda e: self._load_voices())
         eng.Add(self.engine_ch, 0, wx.RIGHT, 10)
@@ -208,6 +214,9 @@ class ReaderFrame(wx.Frame):
         b_remove.SetName("Sherpa hang eltávolítása")
         b_remove.Bind(wx.EVT_BUTTON, self._remove_sherpa_voice)
         eng.Add(b_remove, 0, wx.RIGHT, 6)
+        b_magyar = wx.Button(p, label="Magyar hangok és fo&rrások…")
+        b_magyar.SetName("Magyar hangok hozzáadása és forrásainak megismerése")
+        b_magyar.Bind(wx.EVT_BUTTON, lambda e: self._magyar_hangok())
         eng.Add(wx.StaticText(p, label="&Tempó:"), 0,
                 wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
         self.rate_spin = wx.SpinCtrl(p, min=-10, max=10, initial=0, size=(60, -1))
@@ -219,6 +228,7 @@ class ReaderFrame(wx.Frame):
         self.pitch_spin.SetName("Hangmagasság mínusz tíztől plusz tízig")
         eng.Add(self.pitch_spin, 0)
         v.Add(eng, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
+        v.Add(b_magyar, 0, wx.LEFT | wx.BOTTOM, 8)
 
         # vezérlők
         ctl = wx.BoxSizer(wx.HORIZONTAL)
@@ -381,6 +391,21 @@ class ReaderFrame(wx.Frame):
         if offer(self):
             self._load_voices()
 
+    def _magyar_hangok(self):
+        from .magyar_hangok import show
+        show(self)
+        self._load_voices()
+
+    def _stop_preview(self):
+        previous = getattr(self, "_preview_cancel", None)
+        if previous is not None:
+            previous.set()
+        self.preview.stop()
+
+    def _preview_error(self, cancel, message):
+        if not self._closing and not cancel.is_set():
+            self.SetStatusText(message)
+
     def _on_preview(self):
         i = self.voice_ch.GetSelection()
         if not (0 <= i < len(self._voices)):
@@ -389,25 +414,29 @@ class ReaderFrame(wx.Frame):
         voice = self._voices[i]
         eng = tts.ENGINES[self._engine_key()]
         pitch, rate = self.pitch_spin.GetValue(), self.rate_spin.GetValue()
-        self.preview.stop()
+        self._stop_preview()
         self.SetStatusText("Hangminta készítése…")
+
+        cancel = self._preview_cancel = threading.Event()
 
         def work():
             try:
                 base = os.path.join(tempfile.gettempdir(),
                                     f"sdl_readtest_{os.getpid()}_"
                                     f"{uuid.uuid4().hex[:8]}")
-                path = eng.synth(getattr(tts, "PREVIEW_TEXT", _HANGMINTA),
-                                 voice.id, base, pitch=pitch, rate=rate)
+                from .magyar_catalog import bind_cancel
+                with bind_cancel(lambda: cancel.is_set() or self._closing):
+                    path = eng.synth(getattr(tts, "PREVIEW_TEXT", _HANGMINTA),
+                                     voice.id, base, pitch=pitch, rate=rate)
             except Exception as ex:
-                wx.CallAfter(self.SetStatusText, f"Hang meghallgatása hiba: {ex}")
+                wx.CallAfter(self._preview_error, cancel, f"Hang meghallgatása hiba: {ex}")
                 return
-            wx.CallAfter(self._play_preview, path, voice.name)
+            wx.CallAfter(self._play_preview, path, voice.name, cancel)
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _play_preview(self, path, name):
-        if self._closing:
+    def _play_preview(self, path, name, cancel=None):
+        if self._closing or (cancel is not None and cancel.is_set()):
             return
         self.SetStatusText(f"Hang meghallgatása: {name}")
         self.preview.play(path, title=name)
@@ -594,6 +623,7 @@ class ReaderFrame(wx.Frame):
             self._save_bookmark()
 
     def _stop(self):
+        self._stop_preview()
         if self.engine.is_active():
             self._save_bookmark()
             self.engine.stop()
@@ -782,7 +812,7 @@ class ReaderFrame(wx.Frame):
             self.sleep.cancel()
         self._save_bookmark()
         try:
-            self.preview.stop()
+            self._stop_preview()
             self.engine.stop()
         except Exception:
             pass

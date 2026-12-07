@@ -1,0 +1,68 @@
+MAGYAR HANGOK – TELEPÍTÉS UTÁN CSAK VÁLASSZ ÉS OLVASS
+
+A SuperDL teljes magyar hangcsomagjának telepítője a motorokat és a hangadatokat
+együtt tartalmazza. Ezzel nem kell hangonként letölteni, külön Pythont telepíteni
+vagy hangmappákat csatlakoztatni. Internet nélkül is működik.
+Felolvasó: Magyar hangok (offline, használatra kész). Utána válassz Hangot.
+A könyvolvasó és a hangoskönyv-készítő ugyanazokat a hangokat használja.
+
+A TELJES OFFLINE CSOMAG 40 PROFILJA
+- Piper: Anna, Berta és Imre. Kezdéshez Anna jó választás, kisebb gépen is.
+- Supertonic 3: tíz neurális profil, magyarul is. CPU-n működik.
+- Multivox 4: Márton, Mátyás, Miska, Melinda, Magda és Manci, összesen
+  24 normál, magas, telefonos, suttogó vagy rekedt profil. Kis gépigény.
+- MOSS Nano: Ava és Bella. Két kísérleti, lassabb profil, inkább erősebb gépre.
+- MBROLA HU1: egy magyar női hang.
+Ezekhez a teljes hangcsomag után nem kell további motort letölteni.
+A profilok nem mind külön felvett beszélők: vannak hangkarakter-változatok is.
+
+FLEXVOICE IS VAN
+Zita és Péter, normál és telefonos változatban. Ha a saját FlexVoice-od már
+megvan a korábban csatlakoztatott hanggyűjteményben vagy NVDA-bővítményként,
+a SuperDL felismeri, és külön mappaválasztás nélkül használja. Az eredeti
+FlexVoice hangadat nincs a továbbadható csomagba téve, mert a szabad
+újraterjesztésére nincs igazolt engedély. A saját meglévő példányod megmarad.
+
+MI A KÜLÖNBSÉG A KÉT CSOMAG KÖZÖTT?
+A teljes magyar hangcsomag telepítője a hangokat és a motorokat is hozza.
+A kicsi Könyvek modul-ZIP csak a programrész frissítése. Ha csak ezt kaptad,
+telepítsd egyszer a teljes magyar hangcsomagot; utána nincs külön töltögetés.
+A későbbi modulfrissítések a hangokat a gépen hagyják.
+A Sherpa külön letöltője azoknak maradt meg, akik csak egy-egy hangot kérnek.
+
+TOVÁBBI SAJÁT HANGOK
+A régi, már előkészített saját gyűjteményből továbbra is használható
+SAM 1 és SAM 2, nyolc magyarosított TruVoice és öt magyarosított DECtalk.
+Ezek kísérleti magyar fonetikai közelítések. Saját megfelelő engedélyű
+példányhoz készült adapterek, nem részei a továbbadható offline hangadatcsomagnak.
+Edge internetes hangként, SAPI a Windowsba telepített hangokkal használható.
+Kokoro nem magyar opció: nincs hivatalos magyar hangja. SpeakBoard nincs beépítve.
+Az eSpeak hangja nem kerül a listába; csak néhány kiejtési feldolgozás része.
+
+FORRÁSOK ÉS FELTÉTELEK
+Alt+R: Magyar hangok és források. Itt hangonként megmaradt a készítő,
+a forráshivatkozás és a licenc. A telepítő a licenceket és a szabad motorok
+forrásait is mellékeli. A hang kiválasztásához ezeket nem kell végigolvasnod.
+
+
+RÉSZLETES FORRÁSOK
+
+Multivox 4, BME TTT, 2002. A fejlesztőtől kapott eredeti csomag. Saját licence: kizárólag ingyenesen, eredeti formában, minden kapcsolódó fájllal terjeszthető. Eredeti kézikönyv: https://ocseny.hu/eukozpont/akadalymentes/segitseg/multivox/kezikonyv.pdf
+
+MindMaker FlexVoice 3.01; közösségi illesztő: https://github.com/tgeczy/Flexvoice-wrapper . Magyar adatok: Király József archívuma. Az eredeti motor és hangadatok nem nyílt licence igazoltak; csak saját, megfelelő engedéllyel beszerzett példány csatlakozik. Nem töltjük le és nem terjesztjük.
+
+Piper Anna, magyar. OHF-Voice (korábban NabuCasa) voice-datasets, CC0 hangadat; Piper motor GPL-3.0. Modellkártya: https://huggingface.co/rhasspy/piper-voices/tree/main/hu/hu_HU/anna/medium
+
+Piper Berta, magyar. OHF-Voice (korábban NabuCasa) voice-datasets, CC0 hangadat; Piper motor GPL-3.0. Modellkártya: https://huggingface.co/rhasspy/piper-voices/tree/main/hu/hu_HU/berta/medium
+
+Supertone Inc., Supertonic 3. A futtató mintakód MIT, a modell OpenRAIL-M: használati feltételekkel, nem korlátlan MIT modell. https://huggingface.co/Supertone/supertonic-3 . Csak meglévő helyi modell csatlakozik.
+
+OpenMOSS-Team / MOSS-TTS-Nano-100M, Apache-2.0 modell. Magyarul is tud. https://huggingface.co/OpenMOSS-Team/MOSS-TTS-Nano-100M . A teljes hangcsomag az eredeti ONNX-modelleket és a publikált hangprofilokat saját offline futtatóval, licencekkel és forrásokkal tartalmazza.
+
+MBROLA HU1: Eleonora Klein. Hangadat: csak MBROLA-val. Nem adható el és fizetős termékbe nem építhető előzetes engedély nélkül; ingyenesen a licenc megtartásával terjeszthető. https://github.com/numediart/MBROLA-voices/tree/master/data/hu1 . Motor: numediart MBROLA, AGPL-3.0; MBROLA NG: https://github.com/Mbrola-NG/Mbrola-NG . A szöveg fonémázásához eSpeak NG használatos, eSpeak hang nem szól.
+
+SAM 1982, eredetileg Don’t Ask Software / SoftVoice. Python-port: https://github.com/jacklinquan/samtts . Magyar illesztés: a saját vágólap-felolvasó kísérleti munkája. A történeti motor szabad továbbterjesztési joga nincs igazolva; csak saját példányhoz készült adapter.
+
+TruVoice, Lernout & Hauspie; OpenSAPI4 illesztés. Eredeti angol hang magyar fonetikai közelítéssel. Forrás: https://github.com/phyce/OpenSAPI4 . Az illesztő vagy kód nyilvánossága nem ad automatikus jogot az eredeti motor/hangadat terjesztésére. Csak saját, megfelelően engedélyezett helyi csomag; a modul binárisokat nem tartalmaz.
+
+DECtalk, Digital Equipment Corporation, DECtalk archívum. Eredeti angol hang magyar fonetikai közelítéssel. Forrás: https://github.com/dectalk/dectalk . Az illesztő vagy kód nyilvánossága nem ad automatikus jogot az eredeti motor/hangadat terjesztésére. Csak saját, megfelelően engedélyezett helyi csomag; a modul binárisokat nem tartalmaz.

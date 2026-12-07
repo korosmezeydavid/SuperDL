@@ -1,0 +1,11 @@
+{
+  "id": "supertts",
+  "name": "Super TTS – magyar hangok",
+  "version": "1.0.0",
+  "entry": "supertts_mod",
+  "category": "Könyvek",
+  "description": "40 offline magyar hangprofil a könyvolvasóhoz és hangoskönyv-készítőhöz. Piper Anna, Berta és Imre, Supertonic 3, Multivox, MOSS és MBROLA HU1. A Könyvek menü Super TTS pontjában egyetlen telepítés tölti le a teljes, 824 MB-os hangcsomagot és a motorokat; külön Python vagy modellletöltés nem kell. A meglévő saját FlexVoice automatikusan felismerhető. Ezek SuperDL-hangok, nem rendszerre települő SAPI-hangok. Források és licencek mellékelve.",
+  "min_core_api": "1.0",
+  "min_core_version": "4.6.13",
+  "author": "Kőrösmezey Dávid"
+}

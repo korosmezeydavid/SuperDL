@@ -1,0 +1,7 @@
+numpy==2.1.3
+onnxruntime==1.27.0
+sentencepiece==0.2.3
+audiotsm==0.1.2
+phonemizer==3.6.0
+espeakng-loader==0.2.4
+pyinstaller==6.21.0

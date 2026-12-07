@@ -53,7 +53,9 @@ _HANGMINTA = (
     "Figyelj ide! "
     "Így szoktam kérdezni?"
 )
-ENGINE_ORDER = [k for k in ("sherpa", "sapi", "edge", "gemini", "cloud")
+from .magyar_catalog import ensure as ensure_magyar, home as magyar_home
+ensure_magyar()
+ENGINE_ORDER = [k for k in (("magyar_helyi", "sherpa", "sapi", "edge", "gemini", "cloud") if magyar_home().joinpath("READY.json").is_file() else ("sherpa", "magyar_helyi", "sapi", "edge", "gemini", "cloud"))
                 if k in tts.ENGINES]
 
 HELP = """HANGOSKÖNYV-KÉSZÍTŐ
@@ -161,7 +163,7 @@ class BookFrame(wx.Frame):
         self.engine_ch = wx.Choice(
             p, choices=[self._engine_label(k) for k in ENGINE_ORDER])
         self.engine_ch.SetSelection(
-            ENGINE_ORDER.index("edge") if "edge" in ENGINE_ORDER else 0)
+            ENGINE_ORDER.index("magyar_helyi") if magyar_home().joinpath("READY.json").is_file() else ENGINE_ORDER.index("edge") if "edge" in ENGINE_ORDER else 0)
         self.engine_ch.SetName("TTS-motor")
         self.engine_ch.Bind(wx.EVT_CHOICE, lambda e: self._on_engine())
         r2.Add(self.engine_ch, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 6)
@@ -198,7 +200,7 @@ class BookFrame(wx.Frame):
         b_hear.SetName("Hang meghallgatása")
         b_hear.Bind(wx.EVT_BUTTON, lambda e: self._on_preview())
         b_pstop = wx.Button(p, label="Előhallgatás &leállítása")
-        b_pstop.Bind(wx.EVT_BUTTON, lambda e: self.preview.stop())
+        b_pstop.Bind(wx.EVT_BUTTON, lambda e: self._stop_preview())
         hear.Add(b_hear, 0, wx.RIGHT, 6)
         hear.Add(b_pstop, 0, wx.RIGHT, 6)
         self.b_download = wx.Button(p, label="Hangok letöltése")
@@ -209,6 +211,10 @@ class BookFrame(wx.Frame):
         b_remove.SetName("Sherpa hang eltávolítása")
         b_remove.Bind(wx.EVT_BUTTON, self._remove_sherpa_voice)
         hear.Add(b_remove, 0, wx.RIGHT, 6)
+        b_magyar = wx.Button(p, label="Magyar hangok és fo&rrások…")
+        b_magyar.SetName("Magyar hangok hozzáadása és forrásainak megismerése")
+        b_magyar.Bind(wx.EVT_BUTTON, lambda e: self._magyar_hangok())
+        hear.Add(b_magyar, 0, wx.LEFT, 6)
         v.Add(hear, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
 
         # pitch / rate
@@ -359,6 +365,8 @@ class BookFrame(wx.Frame):
                               wx.OK | wx.ICON_WARNING, self)
 
     def _load_voices(self):
+        selected_key = self._engine_key()
+        serial = self._voice_serial = getattr(self, "_voice_serial", 0) + 1
         eng = tts.ENGINES[self._engine_key()]
         key = self.keys.get(self._engine_key(), "")
         if eng.needs_key and not key:
@@ -373,13 +381,15 @@ class BookFrame(wx.Frame):
             try:
                 vs = eng.voices(api_key=key)
             except Exception as ex:
-                wx.CallAfter(self._show_voices, None, str(ex))
+                wx.CallAfter(self._show_voices, None, str(ex), selected_key, serial)
                 return
-            wx.CallAfter(self._show_voices, vs, None)
+            wx.CallAfter(self._show_voices, vs, None, selected_key, serial)
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _show_voices(self, vs, err):
+    def _show_voices(self, vs, err, selected_key=None, serial=None):
+        if selected_key is not None and (selected_key != self._engine_key() or serial != self._voice_serial):
+            return
         if self._closing:
             return
         if vs is None:
@@ -598,6 +608,21 @@ class BookFrame(wx.Frame):
         if offer(self):
             self._load_voices()
 
+    def _magyar_hangok(self):
+        from .magyar_hangok import show
+        show(self)
+        self._load_voices()
+
+    def _stop_preview(self):
+        previous = getattr(self, "_preview_cancel", None)
+        if previous is not None:
+            previous.set()
+        self.preview.stop()
+
+    def _preview_error(self, cancel, message):
+        if not self._closing and not cancel.is_set():
+            self.SetStatusText(message)
+
     def _on_preview(self):
         v = self._selected_voice()
         if not v:
@@ -606,7 +631,10 @@ class BookFrame(wx.Frame):
         eng = tts.ENGINES[self._engine_key()]
         key = self.keys.get(self._engine_key(), "")
         pitch, rate = self.pitch_sp.GetValue(), self.rate_sp.GetValue()
+        self._stop_preview()
         self.SetStatusText("Hangminta készítése…")
+
+        cancel = self._preview_cancel = threading.Event()
 
         def work():
             try:
@@ -616,17 +644,21 @@ class BookFrame(wx.Frame):
                 base = os.path.join(tempfile.gettempdir(),
                                     f"sdl_voicetest_{os.getpid()}_"
                                     f"{uuid.uuid4().hex[:8]}")
-                path = eng.synth(
-                    getattr(tts, "PREVIEW_TEXT", _HANGMINTA), v.id, base,
-                    pitch=pitch, rate=rate, api_key=key)
+                from .magyar_catalog import bind_cancel
+                with bind_cancel(lambda: cancel.is_set() or self._closing):
+                    path = eng.synth(
+                        getattr(tts, "PREVIEW_TEXT", _HANGMINTA), v.id, base,
+                        pitch=pitch, rate=rate, api_key=key)
             except Exception as ex:
-                wx.CallAfter(self.SetStatusText, f"Hangteszt hiba: {ex}")
+                wx.CallAfter(self._preview_error, cancel, f"Hangteszt hiba: {ex}")
                 return
-            wx.CallAfter(self._play_preview, path, v.name)
+            wx.CallAfter(self._play_preview, path, v.name, cancel)
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _play_preview(self, path, name):
+    def _play_preview(self, path, name, cancel=None):
+        if self._closing or (cancel is not None and cancel.is_set()):
+            return
         self.SetStatusText(f"Hangminta: {name}")
         self.preview.play(path, title=name)
 
@@ -697,11 +729,13 @@ class BookFrame(wx.Frame):
 
         def work():
             try:
-                res = audiobook.build(
-                    book, eng_key, v.id, out, pitch=pitch, rate=rate,
-                    api_key=key, split_minutes=split,
-                    fejezetenkent=fejezetenkent, progress=prog,
-                    cancel=self._cancel)
+                from .magyar_catalog import bind_cancel
+                with bind_cancel(self._cancel.is_set):
+                    res = audiobook.build(
+                        book, eng_key, v.id, out, pitch=pitch, rate=rate,
+                        api_key=key, split_minutes=split,
+                        fejezetenkent=fejezetenkent, progress=prog,
+                        cancel=self._cancel)
             except Exception as ex:
                 # A NAPLÓ ELŐBB, mint a felhasználónak szóló üzenet: ha a
                 # `_done` bármi miatt elhasalna, a nyom akkor is megmarad.
@@ -790,7 +824,7 @@ class BookFrame(wx.Frame):
                 ev.set()      # a worker a következő ponton kilép
         self._closing = True         # a folyó háttérfeladat callbackje már kilép
         try:
-            self.preview.stop()
+            self._stop_preview()
         except Exception:
             pass
         if getattr(self.main, "_book_win", None) is self:

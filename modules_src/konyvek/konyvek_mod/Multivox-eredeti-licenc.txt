@@ -1,0 +1,7 @@
+FELHASZNÁLÓI LICENCSZERZÕDÉS
+a Multivox 4 magyar szövegfelolvasó program v1.16 változatához
+
+A program szabad terjesztésû, kizárólag ingyenesen terjeszthetõ. A program kizárólag eredeti formájában, valamennyi kapcsolódó fájllal együtt terjeszthetõ. Módosítása, visszafejtése tilos. A felhasználók nem kizárólagos használati jogot kapnak a programhoz, semmilyen értelemben nem válnak a program tulajdonosaivá.
+
+A PROGRAM KÉSZÍTÕI SEMMILYEN FELELÕSSÉGET NEM VÁLLALNAK INFORMÁCIÓ VAGY ADATVESZTÉSÉRT, ILLETVE EGYÉB KÖZVETETT, VAGY KÖZVETLEN KÁROSODÁSÉRT (IDEÉRTVE, DE NEM KIZÁRVA AZ ÜZLETI HASZON ELMARADÁSÁT, ÜZLETI TEVÉKENYSÉG FÉLBESZAKADÁSÁT, ÜZLETI INFORMÁCIÓK ELVESZTÉSÉT, VAGY EGYÉB ANYAGI VESZTESÉGEKBÕL FAKADÓ KÁROKAT), AMELY EZEN TERMÉK HASZNÁLATÁBÓL VAGY NEM HASZNÁLHATÓSÁGÁBÓL ERED.
+

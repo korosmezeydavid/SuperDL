@@ -44,5 +44,5 @@ class SherpaEngine:
 
 
 def ensure() -> None:
-    if "sherpa" not in tts.ENGINES:
-        tts.ENGINES["sherpa"] = SherpaEngine()
+    # Prefer the module adapter so installed older Cores receive current attribution too.
+    tts.ENGINES["sherpa"] = SherpaEngine()

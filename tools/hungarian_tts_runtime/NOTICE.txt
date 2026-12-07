@@ -1,0 +1,7 @@
+SuperDL standalone Hungarian TTS runtime.
+standalone_tts.py: own implementation, GPL-3.0-or-later.
+ort_cpu_runtime.py: OpenMOSS / MOSS AI, Apache-2.0; original project LICENSE preserved.
+Upstream: https://github.com/OpenMOSS/MOSS-TTS-Nano
+Models: https://huggingface.co/OpenMOSS-Team/MOSS-TTS-Nano-100M-ONNX
+mbrola_worker.py and hu_phonetics.py: existing own Hungarian adapters, GPL-3.0-or-later for this standalone distribution.
+This program provides only published preset voices, no arbitrary reference voice cloning UI.

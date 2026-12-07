@@ -18,6 +18,8 @@ def _add(core, menu, key, frame_cls, label, help):
 
 
 def register(core):
+    from .magyar_catalog import ensure as ensure_magyar
+    ensure_magyar()
     from .sherpa_engine import ensure
     ensure()
     from .readerwin import ReaderFrame
@@ -39,6 +41,8 @@ def register(core):
 
 
 def unregister(core):
+    from .magyar_engine import HOST
+    HOST.close()
     for item in _state.pop("items", []):
         core.remove_menu_item(item)
     _state["items"] = []

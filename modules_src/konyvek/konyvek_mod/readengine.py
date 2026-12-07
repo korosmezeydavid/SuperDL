@@ -198,8 +198,10 @@ class ReadEngine:
         # RÉGI hang kerülhetett az új mondathoz. [Herman Tibi READ-P0-02]
         base = str(READ_DIR / f"read_{gen}_{idx % 4}")
         eng = tts.ENGINES[self.engine_key]
-        return eng.synth(self._chunks[idx], self.voice_id, base,
-                         self.pitch, self.rate, self.api_key)
+        from .magyar_catalog import bind_cancel
+        with bind_cancel(lambda: gen != self._gen):
+            return eng.synth(self._chunks[idx], self.voice_id, base,
+                             self.pitch, self.rate, self.api_key)
 
     def _begin_prefetch(self, idx: int, gen: int) -> None:
         if idx >= len(self._chunks) or gen != self._gen:
