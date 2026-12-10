@@ -1,7 +1,7 @@
 {
   "megjegyzes": "A SuperDL Android stabil frissítési jelzője.",
-  "verzio": "1.93.0",
-  "letoltes": "https://github.com/korosmezeydavid/SuperDL-Android/releases/download/v1.93.0/SuperDL.apk",
-  "kiadva": "2026-11-29",
-  "ujdonsagok": "Az Androidos Telegram benne van a nyilvános csomagban, ARM64-es telefonon. Az érintéses felfedezés hangja feljebb magasabb, lejjebb mélyebb. A saját gesztusprofil megmarad. Első telepítésre tartalék készülék ajánlott."
+  "verzio": "1.93.1",
+  "letoltes": "https://github.com/korosmezeydavid/SuperDL-Android/releases/download/v1.93.1/SuperDL.apk",
+  "kiadva": "2026-12-10",
+  "ujdonsagok": "Az Android saját engedélyképernyői közvetlenül elérhetők a varázslóból és a SuperDL beállításaiból."
 }
