@@ -256,14 +256,14 @@
       "id": "supermedia",
       "name": "Super Media",
       "category": "Média",
-      "description": "Javított billentyűzetes effektválasztás és kezdőfókusz a fülre-szerkesztőben. A markerlista után két effektgomb érhető el Tab-bal. ÚJ a fülre-szerkesztőben: a műveletek Alt-menüben vannak, a Tab a markerlistát és az effektgombokat járja. A nyíl 2 másodpercet lép, a Ctrl+nyíl a lépésközt állítja 0,1 és 10 másodperc között, a Shift+nyíl kijelöl. A Ctrl+C másol, a Ctrl+X kivág, a Ctrl+V a pillanatnyi helyre illeszt. Super M stúdió, Super Recorder hangszerkesztő és Super Stream. A valós idejű hangváltóban formánsőrző hangmagasság-váltás és állítható, 16 sávos vocoder is van; a meglévő hangkarakterek és effektek továbbra is használhatók. Az echo, kórus, flanger, térhang, torzítás, kompresszor és EQ részletesen állítható. A Super Recorder nem foglalja el a Super Edit szövegszerkesztő helyét. A BASS és bass_fx a Core-ból jön.",
+      "description": "A fülre-szerkesztőben az effektválasztó az Alt+E menüből nyílik. Az F1 súgó leírja a szakaszra vagy teljes hangra alkalmazást. Super M stúdió, Super Recorder hangszerkesztő és Super Stream. A valós idejű hangváltóban formánsőrző hangmagasság-váltás és állítható, 16 sávos vocoder is van; a meglévő hangkarakterek és effektek továbbra is használhatók. Az echo, kórus, flanger, térhang, torzítás, kompresszor és EQ részletesen állítható. A Super Recorder nem foglalja el a Super Edit szövegszerkesztő helyét. A BASS és bass_fx a Core-ból jön.",
       "latest": {
-        "version": "1.3.9",
+        "version": "1.3.10",
         "min_core_api": "1.0",
         "min_core_version": "4.0.0",
-        "url": "https://github.com/korosmezeydavid/SuperDL/releases/download/mod-supermedia-1.3.9/supermedia-1.3.9.zip",
-        "sha256": "ebae5e3eba417256d1d9534ae5527602109fdb090ce44ed36b088ca21828046a",
-        "size": 264019
+        "url": "https://github.com/korosmezeydavid/SuperDL/releases/download/mod-supermedia-1.3.10/supermedia-1.3.10.zip",
+        "sha256": "8dd04f877be637c57c52b1d604c653b3914cf73164806cce8c520ea91cd4661d",
+        "size": 264389
       }
     },
     {
