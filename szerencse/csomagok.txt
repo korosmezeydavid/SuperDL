@@ -18,7 +18,7 @@
 @nev: Előkarácsonyi ajándék Dávidtól
 @mod: csere
 @tol: 2026-12-19
-@ig: 2026-12-31
+@ig: 2026-12-30
 @udvozles: Egy kis előkarácsonyi ajándékot hoztam neked. Köszönöm, hogy velem vagy és használod a Super DL-t! Békés, boldog karácsonyt kívánok! Dávid.
 
 [bolcsesseg]
