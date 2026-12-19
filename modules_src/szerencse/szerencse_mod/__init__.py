@@ -108,7 +108,7 @@ def _mondd(szoveg):
 def _hang(nev) -> float:
     """Lejátszik egy hangot a fajta mappájából; a hosszát adja vissza."""
     from . import suti as S
-    f = S.hangfajl(MAPPA / "hangok", nev) if nev else None
+    f = S.hangfajl(MAPPA / ("karacsonyi_hangok" if _dt.date.today().month == 12 else "hangok"), nev) if nev else None
     if f is None:
         return 0.0
     try:

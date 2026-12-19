@@ -284,14 +284,14 @@
       "id": "szerencse",
       "name": "Szerencsesüti",
       "category": "Szórakozás",
-      "description": "Napközben 15 percenként érkezik egy szerencsesüti: Ctrl+Alt+S-sel kibontod, és a felolvasó elmondja, mi van benne – bölcsesség, vicc, huncut beszólás, nevetéssel és hanghatásokkal. Néha büntetés jár (1, 2, 10 vagy akár 24 óra sütiszünet), néha bónusz (még egy süti). Legfeljebb 3 süti gyűlik össze; éjszakai csend alatt nem jön süti. Beállítás: be/ki, éjszakai csend, érkezés szóban. Saját üzeneteket is írhatsz hozzá.",
+      "description": "Előkarácsonyi ajándék Dávidtól! Decemberben 53 ünnepi üzenet és 16 új csengőhang vár. Napközben 15 percenként érkezik egy szerencsesüti: Ctrl+Alt+S-sel kibontod, és a felolvasó elmondja, mi van benne – bölcsesség, vicc, huncut beszólás, nevetéssel és hanghatásokkal. Néha büntetés jár (1, 2, 10 vagy akár 24 óra sütiszünet), néha bónusz (még egy süti). Legfeljebb 3 süti gyűlik össze; éjszakai csend alatt nem jön süti. Beállítás: be/ki, éjszakai csend, érkezés szóban. Saját üzeneteket is írhatsz hozzá.",
       "latest": {
-        "version": "1.0.2",
+        "version": "1.0.3",
         "min_core_api": "1.0",
         "min_core_version": "4.6.12",
-        "url": "https://github.com/korosmezeydavid/SuperDL/releases/download/mod-szerencse-1.0.2/szerencse-1.0.2.zip",
-        "sha256": "fb35669a4bcbb66f927c3a4a93a1ae4476c562d68a549d6237ee530d8f5c00e1",
-        "size": 510181
+        "url": "https://github.com/korosmezeydavid/SuperDL/releases/download/mod-szerencse-1.0.3/szerencse-1.0.3.zip",
+        "sha256": "1c5d5d2a20beea2cb1b16a72c9f2d42a7e548280a1cdebbada590ceccf6ab8af",
+        "size": 1714389
       }
     },
     {

@@ -15,4 +15,67 @@
 # uzenetek.txt-ben. Büntetés: „1:", „2:", „10:" vagy „24:" a sor elején.
 # Hang a sor végén: |nagy_nevetes |kuncogas |huncut |punch
 #
-# Most nincs futó csomag.
+@nev: Előkarácsonyi ajándék Dávidtól
+@mod: csere
+@tol: 2026-12-19
+@ig: 2026-12-31
+@udvozles: Egy kis előkarácsonyi ajándékot hoztam neked. Köszönöm, hogy velem vagy és használod a Super DL-t! Békés, boldog karácsonyt kívánok! Dávid.
+
+[bolcsesseg]
+Kívánom, hogy idén valaki már a kabátod zörgéséből tudja, hogy te jöttél, és örüljön neki.
+Legyen ma egy olyan hosszú ölelésed, hogy közben kétszer is meggondold, elengeded-e a másikat.
+Kívánom, hogy az ünnepek alatt legalább egyszer arra ébredj, hogy valaki más főzi a kávét.
+Ma hívd fel azt, akinek a nevetését már rég hallottad. Kezdheted úgy, hogy ezt egy süti kérte.
+Legyen az asztalodnál hely annak is, aki csak öt percre ugrott be.
+Ha idén hiányzik valaki az asztal mellől, mesélj el róla egy történetet, amin ő is nevetne.
+Azt kívánom, hogy ma a kedvenc dalod közepén senki se szóljon rád, hogy halkítsd le.
+Van, akinek a te hangod jelenti az otthont. Küldj neki egy hangüzenetet karácsonyra.
+Ma nyugodtan tedd el holnapra a mosogatást. A gyertyák most égnek.
+Kívánom, hogy a két ünnep között legalább egyszer teljesen elfelejtsd, milyen nap van.
+A legszebb karácsonyi jóslatom mára egy ismerős hang, aki azt mondja, hogy ráér, mesélj még.
+Ha most csendre vágysz, kívánok neked egy békés estét, amikor senkinek sem kell magyarázkodnod.
+Kívánom, hogy az új évben eggyel több kulcs legyen nálad olyan ajtóhoz, ahol szeretettel várnak.
+Ha a Super DL megkönnyítette az évedet, és belefér, egy kis támogatással segítheted a további fejlesztést. Köszönöm, Dávid.
+[vicc]
+Miért nem kér a hóember répát a levesbe? Mert már messziről kiszagolta.
+A családban én felelek a karácsonyi fényekért. Fél órája mondogatom, hogy most világít, most nem.
+Megkérdeztem a bejglit, miért repedt meg. Azt mondta, ekkora nyomás alatt próbáljak meg én egyben maradni.
+A Mikulás üzenetet kapott a futártól. A csomagját a kéményben hagytuk, mert nem találtuk otthon.
+A macska idén békén hagyta a karácsonyfát. A fa egyelőre a csomagtartóban van.
+A nagyi szerint a bejgli három hétig is eláll. Szeretném tudni, ezt melyik családnál tesztelte.
+A hóember bejelentkezett a szaunába. Két perc múlva már csak a törölközőjét kereste az úszómester.
+A karácsonyi kórusban én vagyok a csengő. Egyetlen hangom van, de azt tavaly is túl korán adtam ki.
+Megkértem a hangasszisztenst, hogy kapcsolja be az ünnepi hangulatot. Felhívta anyámat, hogy mikor érünk már oda.
+Két szaloncukor beszélget a fán. Te meddig lógsz még itt? Én már tegnap óta csak papíron vagyok itt.
+A rénszarvasok új navigációt kaptak. A következő kéménynél forduljon lefelé.
+Idén név szerint húztunk a családban. Én a kanapét húztam arrébb, hogy beférjen a fa.
+A mézeskalács emberke orvoshoz ment. Doktor úr, minden reggel egy kicsit morzsásabb vagyok. Próbált már a kekszesdoboz alsó polcán aludni?
+A Super DL letöltötte a karácsonyi lejátszási listámat. A szomszéd már az eltávolítási útmutatót keresi.
+[beszolas]
+Hallottam azt a papírzörgést. Most már legalább akaszd vissza az üres szaloncukros papírt rendesen.
+Azt mondtad, csak megigazítod a bejgli végét. Most a másik tepsinél tartasz.
+Az angyalka üzeni, hogy a ragasztószalag vége pontosan ott van, ahol az előbb háromszor végigsimítottad.
+A karácsonyi pulóvered zenél. A család közös ajándéka neked két lemerült elem.
+Látom, megint te lettél a minőségellenőr. A mézeskalácsok kérik a szakszervezet telefonszámát.
+A fa egyenesen áll. Próbáld meg most te is.
+A kívánságlistád megérkezett. A Mikulás kérdezi, hogy van-e belőle rövidített hangoskönyv.
+A csomagolásod alapján ez vagy egy könyv, vagy egy kisebb fotel. Szép munka.
+Azt mondtad, idén semmi nagy felhajtás. Akkor a nappaliban miért próbál egy komplett betlehemes társulat?
+A fahéj a forralt borba való. A billentyűzeted már így is elég ünnepi.
+A hűtő megkért, hogy legközelebb kopogj. Ötpercenként azért ő is szeretne egy kis nyugalmat.
+A csúcsdísz üzeni, hogy innen fentről tökéletesen látja, hová dugtad a tartalék szaloncukrot.
+Dávid vagyok. Ha szívesen tennél valamit a Super DL fája alá, egy kis támogatásnak nagyon örülnék. A programot én fejlesztem, a masnit rád bízom.|kuncogas
+[bonusz]
+Két süti ragadt össze a méztől. Én ugyan szét nem szedem őket!
+A nagyi meghallotta, hogy csak egyet kérsz. Ismered a nagyit.
+Megcsörrent egy apró csengő. A manók most csempésztek valamit a zsebedbe.
+A fa alatt maradt még egy csomag. A címkén a te neved van.
+[buntetes]
+1: A manók elmentek korcsolyázni. A sütő kulcsa az egyikük zsebében maradt.
+1: A fahéjfelhőben eltűnt a pékség. Szellőztetünk.
+2: Rudolf megette a receptet. A nagyi most diktálja újra telefonon.
+2: A sütőben most a karácsonyi kacsa az úr. Nem alkuszik.
+10: A tészta pihen. A cukrász is. A vekkerük pedig hó alatt van.
+10: A szán elakadt a hóban. A mentőszán ugyanott.
+24: A manók családi karácsonyt tartanak. Még a morzsákat is hazavitték.
+24: A mézeskalácsház felújítás alatt áll. Valaki megette a tartófalat.
