@@ -20,12 +20,12 @@ for line in sys.stdin:
             import requests
             def offline(*args,**kwargs):raise RuntimeError('A csatlakoztatott hanggyűjtemény csak offline futtatható.')
             requests.sessions.Session.request=offline
-            import core
+            import core as voice_collection  # Loaded from the separate voice collection root.
             key=request['voice']
-            if core.voice_language(key)!='hu':raise ValueError('Hungarian voices only')
+            if voice_collection.voice_language(key)!='hu':raise ValueError('Hungarian voices only')
             current=None
-            if key in core.EXTRA_VOICES:
-                current,name=core.EXTRA_VOICES[key]
+            if key in voice_collection.EXTRA_VOICES:
+                current,name=voice_collection.EXTRA_VOICES[key]
                 if current not in {'retro_flexvoice','retro_mbrola','retro_sam','retro_sapi','retro_dec','moss','supertonic'}:raise ValueError('Unsupported engine')
             elif key in {'hu_HU-anna-medium','hu_HU-berta-medium'}:current='piper';name=key
             else:raise ValueError('Unknown voice')
