@@ -377,6 +377,20 @@
         "sha256": "f01f40d13b3c05c62832a64f46dd1da1aac959d7e72c9cc044c47db8715e0cc5",
         "size": 80553
       }
+    },
+    {
+      "id": "superagora",
+      "name": "Super Agora",
+      "category": "Kommunikáció",
+      "description": "Super Agora – A te közösséged!",
+      "latest": {
+        "version": "1.0.0",
+        "min_core_api": "1.0",
+        "min_core_version": "4.6.30",
+        "url": "https://github.com/korosmezeydavid/SuperDL/releases/download/mod-superagora-1.0.0/superagora-1.0.0.zip",
+        "sha256": "fc6b58bdf8817090d4ca6e5f0898666c9fb0601b8418c216625ba785948a0fdf",
+        "size": 76360
+      }
     }
   ]
 }
