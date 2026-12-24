@@ -130,14 +130,14 @@
       "id": "jatekok",
       "name": "Játékok",
       "category": "Játékok",
-      "description": "A Saját játékok között megtalálod a Super Pongot és a Super Casinót. A Super Pong sztereó pingpong gépi ellenfelekkel, karrierrel és online párbajjal. A Super Casino asztalai az UNO, a Blackjack, a Póker és a Félkarú rabló. A kaszinóban F6-tal válthatsz a játéklista és a beszédbeállítások között. Külön szabályozhatod a terem és a játék hangerejét. A helyi pókerben lapcsere után tétet tehetsz vagy all-int választhatsz. A Félkarú rablóban írd be a tétet, majd nyomj Entert. Üres Enterrel megismételheted a tétet.",
+      "description": "Super Pong: online szobában a Ctrl+C kimásolja a szobakódot, várakozáskor a P megismétli. A Saját játékok között megtalálod a Super Pongot és a Super Casinót. A Super Pong sztereó pingpong gépi ellenfelekkel, karrierrel és online párbajjal. A Super Casino asztalai az UNO, a Blackjack, a Póker és a Félkarú rabló. A kaszinóban F6-tal válthatsz a játéklista és a beszédbeállítások között. Külön szabályozhatod a terem és a játék hangerejét. A helyi pókerben lapcsere után tétet tehetsz vagy all-int választhatsz. A Félkarú rablóban írd be a tétet, majd nyomj Entert. Üres Enterrel megismételheted a tétet.",
       "latest": {
-        "version": "1.19.1",
+        "version": "1.19.2",
         "min_core_api": "1.0",
         "min_core_version": "4.1.0",
-        "url": "https://github.com/korosmezeydavid/SuperDL/releases/download/mod-jatekok-1.19.1/jatekok-1.19.1.zip",
-        "sha256": "fa4625a914b66a01a6de01669f33903fdc7a879720945ead3300e3afa85f7564",
-        "size": 124725883
+        "url": "https://github.com/korosmezeydavid/SuperDL/releases/download/mod-jatekok-1.19.2/jatekok-1.19.2.zip",
+        "sha256": "906e6f71c046e828497dfb503a6026ca048836b5e2000c3d54ca65fa79e77eea",
+        "size": 124726244
       }
     },
     {
