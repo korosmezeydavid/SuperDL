@@ -363,6 +363,20 @@
         "sha256": "227547c82f016e18dc37f521566a377ca84d478fb387852d58d13d49342135f1",
         "size": 4903
       }
+    },
+    {
+      "id": "superbrowser",
+      "name": "Super Browser",
+      "category": "Eszközök",
+      "description": "Billentyűzettel kezelhető WebView2 böngésző Super Start kezdőlappal és médialetöltéssel. Próbaverzió.",
+      "latest": {
+        "version": "0.1.0",
+        "min_core_api": "1.0",
+        "min_core_version": "4.6.35",
+        "url": "https://github.com/korosmezeydavid/SuperDL/releases/download/mod-superbrowser-0.1.0/superbrowser-0.1.0.zip",
+        "sha256": "f01f40d13b3c05c62832a64f46dd1da1aac959d7e72c9cc044c47db8715e0cc5",
+        "size": 80553
+      }
     }
   ]
 }
