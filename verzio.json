@@ -1,7 +1,7 @@
 {
-  "megjegyzes": "A SuperDL Android stabil frissítési jelzője.",
-  "verzio": "1.93.1",
-  "letoltes": "https://github.com/korosmezeydavid/SuperDL-Android/releases/download/v1.93.1/SuperDL.apk",
-  "kiadva": "2026-12-10",
-  "ujdonsagok": "Az Android saját engedélyképernyői közvetlenül elérhetők a varázslóból és a SuperDL beállításaiból."
+    "megjegyzes":  "A SuperDL Android stabil frissítési jelzője.",
+    "verzio":  "1.94.0",
+    "letoltes":  "https://github.com/korosmezeydavid/SuperDL-Android/releases/download/v1.94.0/SuperDL.apk",
+    "kiadva":  "2026-12-25",
+    "ujdonsagok":  "SMS-ben kapott kód mutatása egy látónak, a feladó hívása és mentése közvetlenül az üzenetből. Kő, papír, olló és Répa, nyuszi, pisztoly. Alkalmazásonként más gesztusok. Megbízhatóbb képernyőolvasó a TikTokban és a Messengerben. Az internetes keresésben fel és le lépkedhetsz a találatok között."
 }
