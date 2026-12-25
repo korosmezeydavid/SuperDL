@@ -144,14 +144,14 @@
       "id": "konyvek",
       "name": "Könyvek",
       "category": "Könyvek",
-      "description": "HASZNÁLATRA KÉSZ MAGYAR HANGCSOMAG: a teljes offline telepítő 40 profilt hoz a motorokkal és hangadatokkal együtt: Piper Anna, Berta, Imre; tíz Supertonic 3 profil; 24 Multivox; MOSS Ava/Bella és MBROLA HU1. Nincs külön Python- vagy motorletöltés. A meglévő saját FlexVoice Zita és Péter automatikusan felismerhető, telefonos változataikkal együtt. A magyar hangok egy közös választóban érhetők el a könyvolvasóban és az MP3-készítőben. A források és licencek megmaradnak. A kisebb modul-ZIP az adaptereket frissíti, a teljes hangcsomag telepítője tartalmazza a modelleket.",
+      "description": "JAVÍTVA (1.5.3): Anna, Berta és Imre hangja, valamint a MOSS és az MBROLA akkor is megszólal, ha a Windows-felhasználónevedben ékezet van; a program ilyenkor már nem záródik be. HASZNÁLATRA KÉSZ MAGYAR HANGCSOMAG: a teljes offline telepítő 40 profilt hoz a motorokkal és hangadatokkal együtt: Piper Anna, Berta, Imre; tíz Supertonic 3 profil; 24 Multivox; MOSS Ava/Bella és MBROLA HU1. Nincs külön Python- vagy motorletöltés. A meglévő saját FlexVoice Zita és Péter automatikusan felismerhető, telefonos változataikkal együtt. A magyar hangok egy közös választóban érhetők el a könyvolvasóban és az MP3-készítőben. A források és licencek megmaradnak. A kisebb modul-ZIP az adaptereket frissíti, a teljes hangcsomag telepítője tartalmazza a modelleket.",
       "latest": {
-        "version": "1.5.2",
+        "version": "1.5.3",
         "min_core_api": "1.0",
         "min_core_version": "4.6.13",
-        "url": "https://github.com/korosmezeydavid/SuperDL/releases/download/mod-konyvek-1.5.2/konyvek-1.5.2.zip",
-        "sha256": "2619aab84348840270dd667ac4ad30945822b279dfaee6d39cc21bfef21e77b4",
-        "size": 86806
+        "url": "https://github.com/korosmezeydavid/SuperDL/releases/download/mod-konyvek-1.5.3/konyvek-1.5.3.zip",
+        "sha256": "0347a50dc0baf5b793219b52f74b75b09a63d95aa8d0a5b8b51e6d0141bc6d6f",
+        "size": 89047
       }
     },
     {
