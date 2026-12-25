@@ -130,14 +130,14 @@
       "id": "jatekok",
       "name": "Játékok",
       "category": "Játékok",
-      "description": "A Super Pong az online menü megnyitásakor és a szobához kapcsolódás előtt ellenőrzi a játékszervert. Ha nem éri el, öt másodpercen belül szól. Enterrel újrapróbálhatod, Escape-pel megszakíthatod. Super Pong: online szobában a Ctrl+C kimásolja a szobakódot, várakozáskor a P megismétli. A Saját játékok között megtalálod a Super Pongot és a Super Casinót. A Super Pong sztereó pingpong gépi ellenfelekkel, karrierrel és online párbajjal. A Super Casino asztalai az UNO, a Blackjack, a Póker és a Félkarú rabló. A kaszinóban F6-tal válthatsz a játéklista és a beszédbeállítások között. Külön szabályozhatod a terem és a játék hangerejét. A helyi pókerben lapcsere után tétet tehetsz vagy all-int választhatsz. A Félkarú rablóban írd be a tétet, majd nyomj Entert. Üres Enterrel megismételheted a tétet.",
+      "description": "Super Pong: gép ellen három sportszint közül választhatsz. Játékos szinten lassabb a labda, több idő van ütni, és könnyebben verhető a gép. Az Amatőr a megszokott erősség, néha ívben érkező labdákkal. A Profi gyorsabb, nagy ívekkel és kemény ütésekkel. A szintet az ellenfelek listáján a bal és jobb nyíllal vagy a Beállításokban váltod. A Super Pong az online menü megnyitásakor és a szobához kapcsolódás előtt ellenőrzi a játékszervert. Ha nem éri el, öt másodpercen belül szól. Enterrel újrapróbálhatod, Escape-pel megszakíthatod. Super Pong: online szobában a Ctrl+C kimásolja a szobakódot, várakozáskor a P megismétli. A Saját játékok között megtalálod a Super Pongot és a Super Casinót. A Super Pong sztereó pingpong gépi ellenfelekkel, karrierrel és online párbajjal. A Super Casino asztalai az UNO, a Blackjack, a Póker és a Félkarú rabló. A kaszinóban F6-tal válthatsz a játéklista és a beszédbeállítások között. Külön szabályozhatod a terem és a játék hangerejét. A helyi pókerben lapcsere után tétet tehetsz vagy all-int választhatsz. A Félkarú rablóban írd be a tétet, majd nyomj Entert. Üres Enterrel megismételheted a tétet.",
       "latest": {
-        "version": "1.19.3",
+        "version": "1.20.0",
         "min_core_api": "1.0",
         "min_core_version": "4.1.0",
-        "url": "https://github.com/korosmezeydavid/SuperDL/releases/download/mod-jatekok-1.19.3/jatekok-1.19.3.zip",
-        "sha256": "c918d21b42a3e5816ddd3755452a219ff57043b587e615acb44b51b0de68a1c7",
-        "size": 124727008
+        "url": "https://github.com/korosmezeydavid/SuperDL/releases/download/mod-jatekok-1.20.0/jatekok-1.20.0.zip",
+        "sha256": "2b5f182e61e3326b3ea3d241409cc5bd39f2119529250cc8988a0dafe5e14158",
+        "size": 124709181
       }
     },
     {
