@@ -43,7 +43,11 @@ class CollectionHost:
         try:
             standalone=(entry.id.startswith('moss:') or entry.id=='retro_mbrola:hu1') and catalog.native_runtime().is_file()
             root=catalog.home() if standalone else catalog.collection_root()
-            command=[str(catalog.native_runtime()),str(root)] if standalone else ([str(root/'.venv/Scripts/python.exe'),'-u',str(Path(__file__).with_name('magyar_worker.py')),str(root)] if root else [])
+            if standalone:
+                # Az MBROLA és a MOSS sem tud ékezetes mappából olvasni.
+                from .ekezet_ut import ekezetmentes
+                root=ekezetmentes(root)
+            command=[str(root/catalog.native_runtime().relative_to(catalog.home())),str(root)] if standalone else ([str(root/'.venv/Scripts/python.exe'),'-u',str(Path(__file__).with_name('magyar_worker.py')),str(root)] if root else [])
             if root is None:raise RuntimeError('Előbb csatlakoztasd a saját hanggyűjteményt a Magyar hangok és források ablakban.')
             if self.process is None or self.process.poll() is not None or self.root!=root:
                 self.close();self.root=root

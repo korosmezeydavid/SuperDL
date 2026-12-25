@@ -471,6 +471,14 @@ class _Native:
                 raise RuntimeError(
                     "A Piper hanghoz kell az onnx modell, a tokens.txt és az "
                     "espeak-ng-data mappa. Valamelyik hiányzik: %s" % root.name)
+            # Az espeak-ng ékezetes úton (vagy hiányos adattal) exit(1)-gyel
+            # az egész programot bezárná, ezért ELŐTTE ellenőrzünk.
+            from .ekezet_ut import ekezetmentes
+            espeak = str(ekezetmentes(espeak))
+            if not os.path.isfile(os.path.join(espeak, "phontab")):
+                raise RuntimeError(
+                    "A magyar kiejtés adatai hiányosak. Telepítsd újra a "
+                    "hangcsomagot a Super TTS menüpontban.")
             model.vits = _Vits(
                 self._pin(onnx), self._pin(self._file(root, data.get("lexicon"))),
                 self._pin(tokens), self._pin(espeak),

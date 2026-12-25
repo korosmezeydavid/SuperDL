@@ -7,14 +7,19 @@ majd összefűzi: bevezető + tartalom + nyilatkozat. A végeredmény egyetlen
 MP3, vagy a felhasználó által megadott percenként darabolva.
 """
 
+import logging
 import os
 import re
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 from . import tts
 from .ffmpeg import ensure_ffmpeg, find_ffmpeg
+
+_log = logging.getLogger("superdl.audiobook")
+
 
 # A program által beállított, FIX bevezető és záró szöveg (nem szerkeszthető).
 class AudiobookCancelled(RuntimeError):
@@ -285,6 +290,31 @@ def _fejezet_cim_fajlnev(cim: str, sorszam: int) -> str:
     return "%02d%s" % (sorszam, (" " + tiszta) if tiszta else "")
 
 
+# Ennyi másodpercet várunk az Edge-hang egyes újrapróbái előtt.
+EDGE_UJRAPROBA = (2, 8, 20)
+
+
+def _felolvas(eng, engine_key, text, voice_id, alap, pitch, rate, api_key,
+              cancel, ellenoriz) -> str:
+    """Egy darab felolvasása. Az ingyenes Edge-hang néha egyszerűen nem küld
+    hangot – ettől ne vesszen oda az egész könyv. [Szabó László, 2026-12-25]
+    A fizetős motorokat NEM próbáljuk újra: az a felhasználó pénze."""
+    for varakozas in (EDGE_UJRAPROBA if engine_key == "edge" else ()):
+        try:
+            return eng.synth(text, voice_id, alap, pitch=pitch, rate=rate,
+                             api_key=api_key)
+        except Exception as ex:
+            _log.warning("Az Edge-hang nem adott hangot, újrapróba %s mp "
+                         "múlva: %s", varakozas, ex)
+        if cancel is not None:
+            cancel.wait(varakozas)
+        else:
+            time.sleep(varakozas)
+        ellenoriz()
+    return eng.synth(text, voice_id, alap, pitch=pitch, rate=rate,
+                     api_key=api_key)
+
+
 def build(book, engine_key, voice_id, out_path, *, pitch=0, rate=0,
           api_key="", split_minutes=0, fejezetenkent=False,
           progress=None, cancel=None) -> list[str]:
@@ -377,8 +407,11 @@ def build(book, engine_key, voice_id, out_path, *, pitch=0, rate=0,
             if progress:
                 progress(i, total, "felolvasás")
             try:
-                raw = eng.synth(text, voice_id, str(work / f"p{i:04d}"),
-                                pitch=pitch, rate=rate, api_key=api_key)
+                raw = _felolvas(eng, engine_key, text, voice_id,
+                                str(work / f"p{i:04d}"), pitch, rate,
+                                api_key, cancel, _ellenoriz)
+            except AudiobookCancelled:
+                raise
             except Exception as _ex:
                 # ⚠️ A beszédmotor angol kivétele a felhasználónak semmit nem
                 # mond. Megmondjuk, HÁNYADIK darabnál és MILYEN szövegnél
