@@ -71,6 +71,9 @@ def steps():
     f.load(base+'/betuk'); yield 2200
     said.clear(); key="document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'h',bubbles:true,cancelable:true}))"
     f.page.RunScriptAsync(key); yield 400; ok(any('címsor' in t for t in said),'H betű ugrik')
+    feed='<div data-e2e="anchoring-player-column"><article data-e2e="recommend-list-item-container"><section data-player-item-id="7723198143709351201"><video style="width:90px;height:90px"></video></section></article>%s</div>'
+    f.page.RunScriptAsync('document.body.innerHTML='+b.json.dumps(feed%'<a href="/@valaki">x</a>')); yield 300
+    r=b.resolve_tiktok(f.page); ok(r and r['url'].endswith('/video/7723198143709351201'),'hírfolyam-videó címe az azonosítóból')
     f.browsing['letters_off'].append('127.0.0.1'); f.configure_letters(f.page); yield 300
     said.clear(); f.page.RunScriptAsync(key); yield 400; ok(not said,'kikapcsolva a betű a webhelyé')
     f.open_private_window(); g=b.OPEN_WINDOWS[-1]; priv.append(g.private_profile.folder); g.Show(False); yield 2500
@@ -88,4 +91,4 @@ def run(it):
 wx.CallLater(10,run,steps())
 wx.CallLater(90000,app.ExitMainLoop)
 app.MainLoop()
-print('EREDMENY',sum(res),'/',len(res)); sys.stdout.flush(); os._exit(0 if len(res)==16 and all(res) else 1)
+print('EREDMENY',sum(res),'/',len(res)); sys.stdout.flush(); os._exit(0 if len(res)==17 and all(res) else 1)

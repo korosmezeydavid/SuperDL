@@ -1742,7 +1742,7 @@ TIKTOK_RESOLVE = r"""(() => {
         if(!url&&paths.size===1)url='https://www.tiktok.com'+[...paths][0];
         const users=new Set(links.filter(a=>/^\/@[\w.]+\/?$/.test(a.pathname)).map(a=>a.pathname.split('/')[1].slice(1)));
         if(!author&&users.size===1)author=[...users][0];
-        for(const attr of ['data-video-id','data-item-id','data-aweme-id','data-id','id']){
+        for(const attr of ['data-player-item-id','data-video-id','data-item-id','data-aweme-id','data-id','id']){
             const value=n.getAttribute(attr)||'';
             const match=value.match(/^(?:(?:.*?[-_])?)(\d{17,20})$/);
             if(!id&&match)id=match[1]
@@ -1750,8 +1750,17 @@ TIKTOK_RESOLVE = r"""(() => {
         card=n;
         if(n.matches('article,[data-e2e="recommend-list-item-container"]'))break;
     }
-    if(!url&&author&&id)url='https://www.tiktok.com/@'+author+'/video/'+id;
-    const description=(card?.querySelector('[data-e2e="video-desc"],[data-e2e="browse-video-desc"]')?.textContent||
+    // The feed keeps the author and the text beside the player, outside the video card.
+    const column=active.closest('[data-e2e="anchoring-player-column"]');
+    if(!author&&column){
+        const names=new Set([...column.querySelectorAll('a[href^="/@"]')].map(a=>a.pathname)
+            .filter(p=>/^\/@[\w.]+\/?$/.test(p)).map(p=>p.split('/')[1].slice(1)));
+        if(names.size===1)author=[...names][0];
+    }
+    // TikTok finds the video by its number; the name in the address is only decoration.
+    if(!url&&id)url='https://www.tiktok.com/@'+(author||'_')+'/video/'+id;
+    const texts='[data-e2e="video-desc"],[data-e2e="browse-video-desc"]';
+    const description=((card?.querySelector(texts)||column?.querySelector(texts))?.textContent||
         active.getAttribute('aria-label')||document.title).trim().slice(0,500);
     const result={count:videos.length,url,author,description,kind:'video',src:active.currentSrc||active.src||'',
         protected:!!active.mediaKeys,live:active.duration===Infinity,title:description||'TikTok'};
@@ -1796,7 +1805,9 @@ def resolve_tiktok(page,pin=False):
     DIAG.info('TikTok pin=%s players=%s link=%s source=%s ambiguous=%s',pin,
               data.get('count',0),bool(identity),'blob' if src.startswith('blob:') else 'direct' if web_url(src) else 'none',bool(data.get('ambiguous')))
     if 'url' not in data: return None
-    if identity: data['url'],data['author']=identity
+    if identity:
+        data['url'],data['author']=identity
+        if data['author']=='_': data['author']=''
     else: data['url']=''
     return data
 
