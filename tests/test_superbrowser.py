@@ -107,3 +107,54 @@ def test_nem_kinalunk_mukodeskeptelen_bovitmenyt():
     forras = open(b.__file__, encoding='utf-8').read()
     assert "('Bővítmények…'" not in forras
     assert not re.search(r'self\.ad_core', forras)       # a szűrő laponkénti
+
+
+def test_segits_az_oldalon_reszszora_is_talal():
+    sorok = [{'name': n, 'role': 'button'} for n in ('Bejelentkezés', 'Belépés és regisztráció', 'Keresés', 'Új üzenet írása')]
+
+    def talal(szo):
+        return [sorok[i]['name'] for i in b.find_macro_controls(sorok, szo)]
+    assert talal('bejel') == ['Bejelentkezés']
+    assert talal('KERESES') == ['Keresés']
+    assert talal('belépést')[0].startswith('Belépés')
+    assert talal('üzenet') == ['Új üzenet írása']
+    assert talal('jelentk') == ['Bejelentkezés']
+    assert talal('nincsilyen') == [] and talal('') == []
+
+
+class _Motor:
+    """A SuperDL letöltőjének utánzata."""
+    HALOZATRA_VAR = 'várakozik a hálózatra'
+    vege = ('kész', 'C:/x/film.mp4', '')
+
+    def __init__(self, mappa, **kapcsolok):
+        from types import SimpleNamespace as N
+        assert kapcsolok['persist'] is False              # a felhasználó sorához nem nyúl
+        self.pool = N(shutdown=lambda wait: None)
+        self.job = N(progress=N(status=self.vege[0], filename=self.vege[1], error=self.vege[2]))
+
+    def add(self, url, kind):
+        self.kind = kind
+        return self.job
+
+    def stop(self, job):
+        pass
+
+    def close(self):
+        pass
+
+
+def test_letoltes_a_futo_superdl_lel(monkeypatch, tmp_path):
+    import superdl.media
+    monkeypatch.setattr(superdl.media, 'is_media_url', lambda url: True)
+    assert b.core_downloader() is not None
+    assert b.core_download(_Motor, 'https://a.hu/v?x=1', tmp_path, True, lambda: False) == ('Elkészült: film.mp4', True)
+    hibas = type('Hibas', (_Motor,), {'vege': ('hiba', '', 'Ez a videó nem elérhető.')})
+    assert b.core_download(hibas, 'https://a.hu/v', tmp_path, True, lambda: False) == ('Ez a videó nem elérhető.', False)
+    fut = type('Fut', (_Motor,), {'vege': ('letöltés', '', '')})
+    assert b.core_download(fut, 'https://a.hu/v', tmp_path, True, lambda: True)[1] is False
+
+
+def test_kerdes_gombjai_bezarjak_az_ablakot():
+    forras = open(b.__file__, encoding='utf-8').read()
+    assert forras.count("wx.ID_YES, '&Igen')") == forras.count('answer_buttons(dialog, yes, no)') - 1

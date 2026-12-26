@@ -74,6 +74,14 @@ def steps():
     feed='<div data-e2e="anchoring-player-column"><article data-e2e="recommend-list-item-container"><section data-player-item-id="7723198143709351201"><video style="width:90px;height:90px"></video></section></article>%s</div>'
     f.page.RunScriptAsync('document.body.innerHTML='+b.json.dumps(feed%'<a href="/@valaki">x</a>')); yield 300
     r=b.resolve_tiktok(f.page); ok(r and r['url'].endswith('/video/7723198143709351201'),'hírfolyam-videó címe az azonosítóból')
+    html='<button>Bejelentkezés</button><a href="#x"><img alt="Kosár"></a><button aria-label="Menü"></button><label>Név <input></label><div id="arny"></div><iframe srcdoc="<button>keretes gomb</button>"></iframe>'
+    f.page.RunScriptAsync('document.body.innerHTML='+b.json.dumps(html)+';document.getElementById("arny").attachShadow({mode:"open"}).innerHTML="<button>árnyék gomb</button>"'); yield 700
+    rows=b.script_json(f.page,b.MACRO_CONTROLS.replace('__TOKEN__','"t1"')) or []
+    print('     vezérlők:',[b.control_label(r) for r in rows])
+    ok({r['name'] for r in rows}=={'Bejelentkezés','Kosár','Menü','Név','keretes gomb','árnyék gomb'},'Segíts az oldalon: keretben és rejtett részben is talál')
+    hivas=[]; b.core_downloader=lambda:'motor'; b.core_download=lambda *a:(hivas.append(a[:4]),('Elkészült: x',True))[1]
+    f.browsing['download_defaults']={'folder':str(tmp/'le'),'audio':True}; f.download_media(); yield 1500
+    ok(hivas==[('motor',f.current_url,str(tmp/'le'),True)] and not f.media_jobs and 'Elkészült' in f.download_history[-1],'F9 a futó SuperDL letöltőjével')
     f.browsing['letters_off'].append('127.0.0.1'); f.configure_letters(f.page); yield 300
     said.clear(); f.page.RunScriptAsync(key); yield 400; ok(not said,'kikapcsolva a betű a webhelyé')
     f.open_private_window(); g=b.OPEN_WINDOWS[-1]; priv.append(g.private_profile.folder); g.Show(False); yield 2500
@@ -91,4 +99,4 @@ def run(it):
 wx.CallLater(10,run,steps())
 wx.CallLater(90000,app.ExitMainLoop)
 app.MainLoop()
-print('EREDMENY',sum(res),'/',len(res)); sys.stdout.flush(); os._exit(0 if len(res)==17 and all(res) else 1)
+print('EREDMENY',sum(res),'/',len(res)); sys.stdout.flush(); os._exit(0 if len(res)==19 and all(res) else 1)

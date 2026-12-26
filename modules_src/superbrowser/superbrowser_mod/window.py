@@ -597,8 +597,8 @@ def login_filled_sentence(username, origin):
 def login_save_sentence(username, origin):
     host = login_host(origin)
     if host:
-        return f'A jelszó titkosítás nélkül kerülne a gépre. Mented a belépést? Felhasználónév: {username}. Gépnév: {host}.'
-    return f'A jelszó titkosítás nélkül kerülne a gépre. Mented a belépést? Felhasználónév: {username}.'
+        return f'Elmentsem ezt a belépést? A jelszót a Windows a felhasználói fiókodhoz kötve, titkosítva őrzi. Felhasználónév: {username}. Gépnév: {host}.'
+    return f'Elmentsem ezt a belépést? A jelszót a Windows a felhasználói fiókodhoz kötve, titkosítva őrzi. Felhasználónév: {username}.'
 
 
 def login_saved_sentence(username, origin):
@@ -673,6 +673,13 @@ def login_fill_script(username, password, origin):
         setValue(password, wanted.password);
         return true;
     }})()"""
+
+
+def answer_buttons(dialog, yes, no):
+    """A plain wx dialog closes itself only for OK and Cancel, never for Yes and No."""
+    yes.Bind(wx.EVT_BUTTON, lambda event: dialog.EndModal(wx.ID_YES))
+    no.Bind(wx.EVT_BUTTON, lambda event: dialog.EndModal(wx.ID_NO))
+    dialog.SetEscapeId(wx.ID_NO)
 
 
 LOGIN_FIELDS = "({password: !!document.querySelector('input[type=\"password\"]')})"
@@ -1635,6 +1642,65 @@ PLAYER_FETCH = r"""(() => {
 MEDIA_FORMATS = 'mp3,aac,asf,wav,w64,flac,ogg,matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,mpegts,mpeg,flv,avi,aiff,ape,ac3,eac3,amr,au,wavpack,mpc,mpc8,tta,caf,dsf,opus,loas'
 
 
+def media_tool(name,cli=None):
+    """ffmpeg or ffprobe from any kind of SuperDL installation."""
+    folders=[Path(sys._MEIPASS)] if getattr(sys,'_MEIPASS',None) else []
+    if cli: folders.append(Path(cli).parent/'_internal')
+    folders.append(Path.home()/'.superdl'/'bin')
+    for folder in folders:
+        if (folder/name).is_file(): return folder/name
+    found=shutil.which(name)
+    if found: return Path(found)
+    if core_downloader():
+        from superdl import ffmpeg
+        folder=ffmpeg.ensure_ffmpeg()
+        if folder and (Path(folder)/name).is_file(): return Path(folder)/name
+    raise ValueError('Hiányzik a médiafájl feldolgozásához szükséges FFmpeg.')
+
+
+def core_downloader():
+    """The downloader of the running SuperDL. Every installation has it, unlike SuperDL-cli.exe."""
+    if 'superdl' not in sys.modules: return None
+    try:
+        from superdl.manager import DownloadManager
+        return DownloadManager
+    except Exception:
+        DIAG.exception('SuperDL downloader import failed')
+        return None
+
+
+def core_download(manager_class,url,folder,audio,cancelled):
+    """Run one download outside the user's own queue. Returns (message, success)."""
+    from superdl.media import is_media_url
+    # persist=False: this must never touch the saved queue of the main window.
+    manager=manager_class(str(folder),parallel=1,audio_only=audio,persist=False)
+    job=None
+    offline=0
+    try:
+        kind='media' if is_media_url(url) or not download_extension(url) else 'file'
+        job=manager.add(url,kind=kind)
+        while True:
+            state=job.progress.status
+            if state in ('kész','hiba','leállítva'): break
+            if cancelled():
+                manager.stop(job)
+                return 'A letöltés megszakadt.',False
+            offline=offline+1 if state==manager_class.HALOZATRA_VAR else 0
+            if offline>240:
+                manager.stop(job)
+                return 'Nincs internetkapcsolat. Próbáld újra később.',False
+            time.sleep(0.25)
+        if state=='hiba': time.sleep(0.5)  # the manager translates the reason right after the state
+        DIAG.info('core download finished state=%s kind=%s',state,kind)
+        if state=='kész':
+            name=Path(str(job.progress.filename or '')).name
+            return ('Elkészült: '+name if name and not web_url(str(job.progress.filename)) else 'A letöltés elkészült.'),True
+        return (str(job.progress.error or '').strip() or 'A SuperDL nem tudta letölteni ezt a címet.')[:400],False
+    finally:
+        manager.close()
+        manager.pool.shutdown(wait=False)
+
+
 def probe_player_file(path,cli):
     size=path.stat().st_size
     DIAG.info('F9 media received bytes=%d',size)
@@ -1642,8 +1708,7 @@ def probe_player_file(path,cli):
     with path.open('rb') as f: header=f.read(512).lstrip().lower()
     if header.startswith((b'<',b'{',b'[',b'#extm3u')):
         raise ValueError('A lejátszó médiafájl helyett szöveget vagy lejátszási listát adott vissza.')
-    probe=cli.parent/'_internal'/'ffprobe.exe'
-    if not probe.is_file(): raise ValueError('A SuperDL FFprobe programja hiányzik.')
+    probe=media_tool('ffprobe.exe',cli)
     result=subprocess.run([str(probe),'-v','error','-protocol_whitelist','file',
         '-format_whitelist',MEDIA_FORMATS,'-probesize','8388608','-analyzeduration','10000000',
         '-show_entries','format=format_name:stream=codec_type,codec_name:stream_disposition=attached_pic',
@@ -1668,7 +1733,7 @@ def finish_player_file(path,folder,title,audio,cli):
     ext,codec=probe_player_file(path,cli)
     if audio and not codec: raise ValueError('A videóban nincs elérhető hangsáv.')
     if audio and ext!='.mp3':
-        ff=cli.parent/'_internal'/'ffmpeg.exe'
+        ff=media_tool('ffmpeg.exe',cli)
         converted=path.with_suffix('.mp3')
         try:
             rc=subprocess.run([str(ff),'-nostdin','-v','error','-n','-protocol_whitelist','file','-format_whitelist',MEDIA_FORMATS,
@@ -1964,35 +2029,73 @@ def remember_url(url):
 MACRO_CONTROLS = r"""(() => {
     const visible = node => node.getClientRects().length && getComputedStyle(node).visibility === 'visible'
         && !node.closest('[hidden],[inert],[aria-hidden="true"]');
+    const clean = text => (text || '').replace(/\s+/g,' ').trim().slice(0,200);
+    const field = node => node.matches('textarea,select,input:not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]),[role="textbox"],[role="searchbox"],[role="combobox"]');
     const label = node => {
         const ids = (node.getAttribute('aria-labelledby') || '').trim().split(/\s+/);
-        const named = ids.map(id => document.getElementById(id)?.textContent || '').join(' ').trim();
-        return (named || node.getAttribute('aria-label') || node.innerText || node.value
-            || node.getAttribute('title') || '').replace(/\s+/g,' ').trim().slice(0,200);
+        const named = ids.map(id => id && node.getRootNode().getElementById?.(id)?.textContent || '').join(' ').trim();
+        const inner = node.querySelector('img[alt]:not([alt=""]),[aria-label],svg title');
+        return clean(named) || clean(node.getAttribute('aria-label'))
+            || clean([...(node.labels || [])].map(item => item.innerText).join(' '))
+            || (field(node) ? '' : clean(node.innerText) || clean(node.value))
+            || clean(node.getAttribute('title')) || clean(node.getAttribute('placeholder')) || clean(node.getAttribute('alt'))
+            || clean(inner && (inner.getAttribute('alt') || inner.getAttribute('aria-label') || inner.textContent))
+            || (field(node) ? clean(node.getAttribute('name')) : '');
     };
-    const role = node => node.getAttribute('role') || (node.matches('a') ? 'link' : 'button');
-    const usable = node => visible(node) && !node.matches(':disabled,[aria-disabled="true"]')
-        && !node.closest('[contenteditable="true"]');
-    const rows = [...document.querySelectorAll('button,a[href],[role="button"],[role="menuitem"],[role="link"],input[type="button"],input[type="submit"]')]
-        .filter(usable).map(node => ({node, name: label(node), role: role(node)}))
+    const role = node => node.getAttribute('role') || (node.matches('a') ? 'link' : node.matches('summary') ? 'button'
+        : node.matches('input[type="checkbox"]') ? 'checkbox' : node.matches('input[type="radio"]') ? 'radio'
+        : node.matches('select') ? 'combobox' : field(node) ? 'textbox' : 'button');
+    const usable = node => visible(node) && !node.matches(':disabled,[aria-disabled="true"],[type="hidden"]')
+        && !node.parentElement?.closest('[contenteditable="true"]');
+    const selector = 'button,a[href],summary,input,select,textarea,[role="button"],[role="menuitem"],[role="link"],'
+        + '[role="tab"],[role="checkbox"],[role="radio"],[role="switch"],[role="option"],[role="textbox"],[role="searchbox"],[role="combobox"]';
+    const nodes = [], seen = new Set();
+    const visit = root => {
+        if (!root || seen.has(root) || seen.size > 200) return;
+        seen.add(root);
+        for (const node of root.querySelectorAll('*')) {
+            if (node.matches(selector)) nodes.push(node);
+            if (node.shadowRoot) visit(node.shadowRoot);
+            if (node.matches('iframe,frame') && visible(node)) { try { visit(node.contentDocument); } catch {} }
+        }
+    };
+    visit(document);
+    const rows = nodes.filter(usable).map(node => ({node, name: label(node), role: role(node)}))
         .filter(row => row.name).slice(0,500);
-    window[__TOKEN__] = {rows, label, role, usable};
+    window[__TOKEN__] = {rows, label, role, usable, field};
     return rows.map(({name, role}) => ({name, role}));
 })()"""
 
 
+CONTROL_ROLES = {'button': 'gomb', 'link': 'hivatkozás', 'menuitem': 'menüpont', 'tab': 'lapfül',
+                 'checkbox': 'jelölőnégyzet', 'radio': 'választógomb', 'switch': 'kapcsoló', 'option': 'listaelem',
+                 'textbox': 'szövegmező', 'searchbox': 'keresőmező', 'combobox': 'legördülő lista'}
+
+
+def control_label(row):
+    return f"{row['name']} ({CONTROL_ROLES.get(row['role'], 'vezérlő')})"
+
+
 def find_macro_controls(rows, query):
+    """Best matches first: whole words, then word beginnings, then any part."""
     def tokens(value):
         normalized = unicodedata.normalize('NFKD', value.casefold())
         return re.findall(r'[^\W_]+', ''.join(c for c in normalized if not unicodedata.combining(c)))
-    requested = set(tokens(query))
+    requested = tokens(query)
     matches = []
     for index, row in enumerate(rows):
         name = tokens(row['name'])
-        common = set(name) & requested
-        if common:
-            matches.append((len(common), len(common) == len(set(name)), index))
-    return [index for _, _, index in sorted(matches, key=lambda x: (-x[0], -x[1], x[2]))[:30]]
+        joined = ' '.join(name)
+        score = 0
+        for word in requested:
+            if word in name: score += 4
+            elif any(part.startswith(word) for part in name): score += 3
+            elif len(word) >= 3 and word in joined: score += 2
+            # an inflected query such as "belépést" still finds "belépés"
+            elif len(word) >= 5 and any(len(part) >= 4 and word.startswith(part) for part in name): score += 1
+        if score:
+            matches.append((score, name == requested, -len(name), index))
+    return [index for _, _, _, index in sorted(matches, key=lambda x: (-x[0], -x[1], -x[2], x[3]))[:40]]
 
 
 def macro_origin(url):
@@ -3791,7 +3894,7 @@ A Beállítások menüben törölheted a mentett letöltési beállítást.
 A futó állapot a letöltőfolyamatot jelzi. A letöltés sikerét vagy hibáját a folyamat kilépésekor jelzi a böngésző.
 
 Műveletsorok
-Az Eszközök menü Segíts az oldalon pontjával kereshetsz vezérlőt.
+Az Eszközök menü Segíts az oldalon pontjával megkereshetsz egy gombot, hivatkozást vagy mezőt. Elég a nevének egy része. Ha nincs találat, vagy üresen hagyod a keresőt, az oldal összes elemét listában kapod.
 A Műveletsorok gombbal helyi, webhelyhez kötött műveletsort indíthatsz.
 
 Menük és beállítások
@@ -4318,6 +4421,7 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
                 buttons = wx.BoxSizer(wx.HORIZONTAL)
                 yes = wx.Button(dialog, wx.ID_YES, '&Igen')
                 no = wx.Button(dialog, wx.ID_NO, '&Nem')
+                answer_buttons(dialog, yes, no)
                 buttons.Add(yes, 0, wx.RIGHT, 8)
                 buttons.Add(no, 0)
                 layout.Add(buttons, 0, wx.ALIGN_RIGHT | wx.ALL, 12)
@@ -4346,6 +4450,7 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
         buttons = wx.BoxSizer(wx.HORIZONTAL)
         yes = wx.Button(dialog, wx.ID_YES, '&Igen')
         no = wx.Button(dialog, wx.ID_NO, '&Nem')
+        answer_buttons(dialog, yes, no)
         buttons.Add(yes, 0, wx.RIGHT, 8)
         buttons.Add(no, 0)
         layout.Add(buttons, 0, wx.ALIGN_RIGHT | wx.ALL, 12)
@@ -5288,9 +5393,9 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
             return
         steps = []
         while macro_origin(page.GetCurrentURL()) == origin and len(steps) < 10:
-            with wx.TextEntryDialog(self, 'Írd be a keresett gomb vagy hivatkozás nevét.',
-                                    'Segíts az oldalon') as dialog:
-                if dialog.ShowModal() != wx.ID_OK or not dialog.GetValue().strip():
+            with wx.TextEntryDialog(self, 'Írd be a keresett gomb, hivatkozás vagy mező nevét, akár csak egy részét. '
+                                    'Üresen hagyva az oldal összes elemét felsorolom.', 'Segíts az oldalon') as dialog:
+                if dialog.ShowModal() != wx.ID_OK:
                     break
                 query = dialog.GetValue()
             step = self.activate_macro_control(page, query=query)
@@ -5321,13 +5426,19 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
         rows = rows if isinstance(rows, list) else []
         try:
             if expected is None:
-                indexes = find_macro_controls(rows, query)
-                if not indexes:
-                    wx.MessageBox('Nem találtam ilyen vezérlőt a megjelenített oldalon.',
+                if not rows:
+                    wx.MessageBox('Ezen az oldalon nem találtam megnevezett gombot, hivatkozást vagy mezőt. '
+                                  'Ha az oldal még töltődik, várj egy kicsit, és próbáld újra.',
                                   'Segíts az oldalon', parent=self)
                     return None
-                with wx.SingleChoiceDialog(self, 'Válassz vezérlőt az aktiváláshoz.', 'Találatok',
-                                           [f"{rows[i]['name']} ({rows[i]['role']})" for i in indexes]) as dialog:
+                indexes = find_macro_controls(rows, query)
+                heading = f'{len(indexes)} találat. Válassz a nyilakkal, majd nyomj Entert.'
+                if not indexes:
+                    indexes = list(range(len(rows)))
+                    heading = ((f'Nincs ilyen nevű elem: {query.strip()}. ' if query.strip() else '')
+                               + f'Az oldal összes eleme, {len(rows)} darab. Válassz a nyilakkal, majd nyomj Entert.')
+                with wx.SingleChoiceDialog(self, heading, 'Segíts az oldalon',
+                                           [control_label(rows[i]) for i in indexes]) as dialog:
                     if dialog.ShowModal() != wx.ID_OK:
                         return None
                     index = indexes[dialog.GetSelection()]
@@ -5355,7 +5466,8 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
                 const row = state?.rows[{index}];
                 if (!row?.node.isConnected || !state.usable(row.node) ||
                     state.label(row.node) !== row.name || state.role(row.node) !== row.role) return false;
-                row.node.click();
+                if (state.field(row.node) && !row.node.matches('[type="checkbox"],[type="radio"]')) row.node.focus();
+                else row.node.click();
                 return true;
             }})()""")
             if not clicked:
@@ -5798,8 +5910,9 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
             wx.MessageBox('Három letöltés már fut. Várd meg, amíg az egyik befejeződik.', title, parent=self)
             return
         cli = Path.home() / 'AppData' / 'Local' / 'Programs' / 'SuperDL' / 'SuperDL-cli.exe'
-        if not cli.is_file() and not source:
-            wx.MessageBox('A művelethez a telepített SuperDL parancssori letöltője szükséges.', title, parent=self)
+        engine = core_downloader()
+        if not engine and not cli.is_file() and not source:
+            wx.MessageBox('A SuperDL letöltője nem érhető el. Nyisd meg a böngészőt a SuperDL Eszközök menüjéből.', title, parent=self)
             return
         defaults = self.browsing.get('download_defaults')
         saved = bool(defaults and Path(defaults['folder']).is_dir())
@@ -5853,6 +5966,17 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
         self.media_jobs[job] = label
         self.SetStatusText('A letöltő indítása…')
         DIAG.info('download requested: active=%d host=%s', len(self.media_jobs), urlsplit(page_url if source else url).hostname)
+
+        def work_in_core():
+            if not source:
+                wx.CallAfter(started)
+            try:
+                message, succeeded = core_download(engine, page_url if source else url, folder, audio,
+                                                   lambda: self.closing)
+            except Exception as error:
+                DIAG.exception('core download failed')
+                message, succeeded = f'A letöltés nem sikerült: {error}'[:400], False
+            wx.CallAfter(finish, message, succeeded)
 
         def work():
             for attempt in (1, 2):
@@ -5916,7 +6040,7 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
             if is_tiktok and source:
                 finish('A TikTok nem ad közvetlenül menthető fájlt. Nyisd meg a videó saját oldalát.',False)
                 return
-            threading.Thread(target=work, daemon=True).start()
+            threading.Thread(target=work_in_core if engine else work, daemon=True).start()
         if source:
             started()
             self.announce_download(('MP3' if audio else 'Eredeti média') + ' mentése elindult. A lapot hagyd nyitva.')
