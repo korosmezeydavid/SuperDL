@@ -1,0 +1,12 @@
+{
+  "id": "superagora",
+  "name": "Super Agora",
+  "version": "1.0.0",
+  "entry": "superagora_mod",
+  "category": "Kommunikáció",
+  "description": "Super Agora – A te közösséged!",
+  "min_core_api": "1.0",
+  "min_core_version": "4.6.30",
+  "requires_tools": [],
+  "author": "Kőrösmezey Dávid Richárd"
+}
