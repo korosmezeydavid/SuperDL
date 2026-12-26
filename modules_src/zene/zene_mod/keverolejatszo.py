@@ -242,6 +242,23 @@ class KeveroLejatszo:
         self._jelezve = False        # az új pozícióhoz új vég-figyelés tartozik
         return True
 
+    def csere(self, ut: str) -> bool:
+        """UGYANANNAK a számnak egy másik változata (karaoke), ugyanonnan.
+
+        Áttűnés közben nem megy: az két számot rántana szét. A szünet szünet
+        marad."""
+        with self._zar:
+            if self._attunesben or not self._aktiv.is_active():
+                return False
+            hol = self._aktiv.position()
+            szunetelt = self._aktiv.is_paused()
+            self._aktiv.play(ut, start=max(0.0, hol))
+            self._aktiv.set_volume(self._cel())
+            if szunetelt:
+                self._aktiv.pause()
+            self._jelezve = False
+            return True
+
     def kimenet(self) -> str:
         return self._aktiv.device
 

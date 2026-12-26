@@ -192,8 +192,11 @@ def test_az_idozitobol_nem_nyilik_ablak():
 
 def test_a_beepitett_fajlvalasztot_hasznalja():
     win = importlib.import_module(BASE + ".zenewin")
-    f = inspect.getsource(win.ZeneFrame._mappat_valaszt)
+    f = inspect.getsource(win.ZeneFrame._mappa_kerdez)
     assert "fajlvalaszto.valassz_mappat" in f
+    # a zenemappa ES a kvizmappa is ezen a kozos valaszton megy
+    for fv in (win.ZeneFrame._mappat_valaszt, win.ZeneFrame._kviz_indul):
+        assert "_mappa_kerdez(" in inspect.getsource(fv)
 
 
 def test_a_lista_egyszeres_kijelolesu():

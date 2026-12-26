@@ -158,6 +158,15 @@ def gyoker_ment(ut: str) -> None:
     beallit(gyoker=str(ut or ""))
 
 
+def kviz_mappa_betolt() -> str:
+    """A Találd ki! saját mappája; üres = a lejátszó listájából kérdez."""
+    return str(beallitasok().get("kviz_mappa") or "")
+
+
+def kviz_mappa_ment(ut: str) -> None:
+    beallit(kviz_mappa=str(ut or ""))
+
+
 def indulaskor_betolt() -> bool:
     """Induláskor töltse-e vissza az előző zenemappát (Turai László kérése,
     2026-09-23: „nem biztos, hogy a következő indításnál ugyanazt a
