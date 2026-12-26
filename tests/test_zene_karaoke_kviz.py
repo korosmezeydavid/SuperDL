@@ -168,6 +168,24 @@ def test_a_rovid_hangok_kimaradnak(tmp_path):
     assert not j.kovetkezo() and j.ures()
 
 
+def test_a_hangjelzesek():
+    from zene_mod import jelzes as J
+    hosszak = {j: len(J.minta(j)) / (J.RATA * 4) for j in J.JELEK}
+    assert all(0.1 < h < 0.7 for h in hosszak.values())
+    assert set(hosszak) == {"elkuldve", "dolgozik", "kesz", "hiba"}
+    assert max(np.frombuffer(J.minta("kesz"), "<i2")) > 10000
+
+
+def test_a_kvizmappa_a_tobbi_beallitast_megtartja(tmp_path, monkeypatch):
+    from zene_mod import konyvtar as KT
+    monkeypatch.setattr(KT, "BEALLITAS", tmp_path / "z.json")
+    KT.gyoker_ment("C:/zene")
+    KT.kviz_mappa_ment("D:/kviz")
+    assert (KT.gyoker_betolt(), KT.kviz_mappa_betolt()) == ("C:/zene", "D:/kviz")
+    KT.kviz_mappa_ment("")
+    assert (KT.gyoker_betolt(), KT.kviz_mappa_betolt()) == ("C:/zene", "")
+
+
 def test_kezdopont():
     for _ in range(50):
         assert 50 <= KV.kezdopont(200) <= 120

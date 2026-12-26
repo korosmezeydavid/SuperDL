@@ -11,6 +11,7 @@ A játékmenet (`Jatek`) wx nélkül áll, hogy tesztelni lehessen.
 
 import os
 import random
+import threading
 
 import wx
 
@@ -26,7 +27,7 @@ HASZNALAT = (
     "Szóköz, vagy a headseten a lejátszás: megfejtés, aztán még egyszer: "
     "eltaláltam.\nJobbra nyíl, vagy a következő gomb: tovább, pont nélkül.\n"
     "Balra nyíl, vagy az előző gomb: hosszabb részlet, eggyel kevesebb "
-    "pontért.\nEscape: kilépés.")
+    "pontért.\nCtrl+O: külön kvízmappa kiválasztása.\nEscape: kilépés.")
 
 
 def ertekeles(pont: int, maximum: int) -> str:
@@ -144,19 +145,26 @@ def kezdopont(hossz: float, veletlen=random) -> float:
 
 
 class KvizAblak(wx.Dialog):
-    """`mond(szöveg)`: bemondás. `hossz(út)`: a szám hossza.
-    `enekesek`: [(szám, énekfájl, kezdőpont)] a nehezített játékhoz."""
+    """`forras()`: (számok, énekesek, honnan) – HÁTTÉRSZÁLON fut, mert egy
+    nagy mappa bejárása másodpercekig tarthat. Az énekesek:
+    [(szám, énekfájl, kezdőpont)] a nehezített játékhoz.
+    `mappat_valaszt(ablak)` és `listara()`: igaz, ha változott a forrás.
+    `mond(szöveg)`: bemondás. `hossz(út)`: a szám hossza."""
 
-    def __init__(self, parent, szamok, enekesek, mond, hossz, hangero,
-                 beallit=None):
+    def __init__(self, parent, forras, mappat_valaszt, listara, mond, hossz,
+                 hangero, beallit=None):
         super().__init__(parent, title="Találd ki!", size=(640, 440),
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         from superdl.audioengine import Player
         self._mond_ki = mond
         self._hossz = hossz
         self._hangero = hangero
-        self._sima = [(s, s.ut, None) for s in szamok]
-        self._enekes = list(enekesek)
+        self._forras = forras
+        self._mappat_valaszt = mappat_valaszt
+        self._listara = listara
+        self._sima, self._enekes = [], []
+        self._toltes = 0             # hányadik betöltés; a régi eredmény elévül
+        self._jatszhato = False
         self._lepes = 0              # ami régebbi, az az időzítés elévült
         self._zarva = False
         self._hibak = 0
@@ -183,21 +191,90 @@ class KvizAblak(wx.Dialog):
             b.Bind(wx.EVT_BUTTON, lambda _e, f=fv: f())
             sor.Add(b, 0, wx.RIGHT, 6)
         v.Add(sor, 0, wx.LEFT | wx.BOTTOM, 8)
-        van = len(self._enekes) >= MIN_SZAM
-        self.nehez = wx.CheckBox(self, label=(
-            "&Nehezített: csak az énekes hangja, zene nélkül" if van else
-            f"&Nehezített: legalább {MIN_SZAM} számból kell hozzá karaoke, "
-            f"most {len(self._enekes)} van"))
-        self.nehez.Enable(van)
+        self.nehez = wx.CheckBox(
+            self, label="&Nehezített: csak az énekes hangja, zene nélkül")
         self.nehez.Bind(wx.EVT_CHECKBOX, lambda _e: self._indul())
         v.Add(self.nehez, 0, wx.LEFT | wx.BOTTOM, 8)
+        sor = wx.BoxSizer(wx.HORIZONTAL)
+        b = wx.Button(self, label="Kvízma&ppa kiválasztása…  (Ctrl+O)")
+        b.Bind(wx.EVT_BUTTON, lambda _e: self.mappa())
+        sor.Add(b, 0, wx.RIGHT, 6)
+        self.listabol = wx.Button(self, label="Inkább a &lejátszó listájából")
+        self.listabol.Bind(wx.EVT_BUTTON, lambda _e: self.lista())
+        sor.Add(self.listabol, 0)
+        v.Add(sor, 0, wx.LEFT | wx.BOTTOM, 8)
         v.Add(wx.Button(self, wx.ID_CANCEL, "&Bezárás"), 0,
               wx.LEFT | wx.BOTTOM, 8)
         self.SetSizer(v)
         self.Bind(wx.EVT_CHAR_HOOK, self._billentyu)
         self.szoveg.SetFocus()
         self.jatek = self._uj_jatek(False)
-        wx.CallAfter(self._indul, True)
+        wx.CallAfter(self.betolt)
+
+    # ---- honnan jönnek a számok --------------------------------------------
+
+    def betolt(self):
+        if self._zarva:
+            return
+        self.leall()
+        self._jatszhato = False
+        self._toltes += 1
+        sorszam = self._toltes
+        self._kozol("Válogatom a számokat…")
+
+        def munka():
+            try:
+                eredmeny = self._forras()
+            except Exception:
+                eredmeny = ([], [], "")
+            wx.CallAfter(self._betoltve, sorszam, *eredmeny)
+
+        threading.Thread(target=munka, daemon=True).start()
+
+    def _betoltve(self, sorszam, szamok, enekesek, honnan):
+        if self._zarva or sorszam != self._toltes:
+            return
+        self._sima = [(s, s.ut, None) for s in szamok]
+        self._enekes = list(enekesek)
+        van = len(self._enekes) >= MIN_SZAM
+        if not van:
+            self.nehez.SetValue(False)
+        self.nehez.SetLabel(
+            "&Nehezített: csak az énekes hangja, zene nélkül" if van else
+            f"&Nehezített: legalább {MIN_SZAM} számból kell hozzá karaoke, "
+            f"most {len(self._enekes)} van")
+        self.nehez.Enable(van)
+        self._hibak = 0
+        if len(szamok) < MIN_SZAM:
+            self._kozol(f"{honnan} A játékhoz legalább {MIN_SZAM} szám kell. "
+                        "Válassz kvízmappát: Ctrl+O.".strip())
+            return
+        self._jatszhato = True
+        self._indul(True, honnan)
+
+    def mappa(self):
+        self.leall()
+        volt, self._jatszhato = self._jatszhato, False
+        if self._mappat_valaszt(self):
+            self.betolt()
+        else:
+            self._jatszhato = volt
+            if volt:                     # ahol abbamaradt
+                self._folytat()
+        self.szoveg.SetFocus()
+
+    def _folytat(self):
+        if self.jatek.allapot == "kerdes":
+            self._kerdez()
+        else:
+            self._kozol("Folytathatod: Szóköz vagy következő.")
+
+    def lista(self):
+        if self._listara():
+            self.betolt()
+        else:
+            self._mond_ki("Most is a lejátszó listájából kérdezek.")
+        self.szoveg.SetFocus()
 
     # ---- időzítés és hang ------------------------------------------------
 
@@ -246,13 +323,13 @@ class KvizAblak(wx.Dialog):
 
     # ---- játékmenet --------------------------------------------------------
 
-    def _indul(self, elso=False):
-        if self._zarva:
+    def _indul(self, elso=False, honnan=""):
+        if self._zarva or not self._jatszhato:
             return
         self.leall()
         enekes = self.nehez.IsChecked()
         self.jatek = self._uj_jatek(enekes)
-        elo = "Találd ki, melyik szám ez! "
+        elo = (honnan + " Találd ki, melyik szám ez! ").lstrip()
         if elso:
             elo += ("Lejátszás: megfejtés. Következő: tovább. "
                     "Előző: hosszabb részlet. ")
@@ -268,7 +345,8 @@ class KvizAblak(wx.Dialog):
     def _nincs_dal(self):
         self.leall()
         self._kozol("Ebben a listában nem találtam dalt, csak túl "
-                    "rövid vagy túl hosszú felvételeket. Válassz másik zenemappát.")
+                    "rövid vagy túl hosszú felvételeket. Válassz másik "
+                    "kvízmappát: Ctrl+O.")
 
     def _uj(self, elo=""):
         self._p.stop()
@@ -314,7 +392,7 @@ class KvizAblak(wx.Dialog):
                      lambda: self._p.set_volume(self._hangero))
 
     def fo(self):
-        if self._zarva:
+        if self._zarva or not self._jatszhato:
             return
         if self.jatek.allapot == "kerdes":
             self._megfejt()
@@ -327,7 +405,7 @@ class KvizAblak(wx.Dialog):
             self._uj("Új kör! ")
 
     def kovetkezo(self):
-        if self._zarva:
+        if self._zarva or not self._jatszhato:
             return
         if self.jatek.allapot == "kerdes":
             self._uj(f"Passz. Ez volt: {self.jatek.tetel[0].felirat()}. ")
@@ -335,7 +413,8 @@ class KvizAblak(wx.Dialog):
             self._uj()
 
     def hosszabb(self):
-        if self._zarva or self.jatek.allapot != "kerdes":
+        if (self._zarva or not self._jatszhato
+                or self.jatek.allapot != "kerdes"):
             return
         self.jatek.hosszabb()
         self._reszlet()
@@ -351,6 +430,8 @@ class KvizAblak(wx.Dialog):
         vezerlo = isinstance(wx.Window.FindFocus(), (wx.Button, wx.CheckBox))
         if kod == wx.WXK_ESCAPE:
             self.EndModal(wx.ID_CANCEL)
+        elif e.ControlDown() and kod in (ord("O"), ord("o")):
+            self.mappa()
         elif kod in (wx.WXK_SPACE, wx.WXK_RETURN) and not vezerlo:
             self.fo()
         elif kod == wx.WXK_RIGHT:
