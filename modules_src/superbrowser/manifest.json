@@ -4,7 +4,7 @@
   "version": "0.1.1",
   "entry": "superbrowser_mod",
   "category": "Eszközök",
-  "description": "JAVÍTVA: YouTube-videó és más kérdőjeles cím is könyvjelzőzhető; az üzeneteket a futó NVDA mondja; a hirdetésszűrő minden lapon dolgozik; letöltés előtt kérdez, belépett oldalról is letölt; kimondja, ha egy oldal nem tölt be; a privát ablakhoz nem kell külön Python. Próbaverzió.",
+  "description": "JAVÍTVA (Stolmár Barbi és Karcsi jelzésére): az F9 minden telepítésnél letölt, külön letöltőprogram nélkül; a jelszómentés kérdésénél működik az Igen, a Nem és az Escape; a Segíts az oldalon szórészletre is talál. YouTube-videó is könyvjelzőzhető; az üzeneteket a futó NVDA mondja; a hirdetésszűrő minden lapon dolgozik; letöltés előtt kérdez, belépett oldalról is letölt; kimondja, ha egy oldal nem tölt be; a privát ablakhoz nem kell külön Python. Próbaverzió.",
   "min_core_api": "1.0",
   "min_core_version": "4.6.35",
   "requires_tools": [],
