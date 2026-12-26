@@ -28,7 +28,7 @@ class Motor:
 
 def ablak(motor=None, **k):
     naplo = []
-    a = NS(_closing=False, _lejatszo=motor, _sor_szerkesztes=False,
+    a = NS(_closing=False, _kviz=None, _lejatszo=motor, _sor_szerkesztes=False,
            _sorban=None, _keveres=False, _mentett_lista=None, _szamok=[1, 2],
            _szunet=lambda: naplo.append("valt"),
            _lep=lambda i: naplo.append(("lep", i)),

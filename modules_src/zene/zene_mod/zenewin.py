@@ -13,6 +13,7 @@ tartunk?" (Ctrl+I), és mindhárom pipával látszik a helyi menüben.
 Címke-szerkesztést ez a modul továbbra sem tud, és nem is fog.
 """
 
+import gc
 import os
 import random
 import subprocess
@@ -25,6 +26,7 @@ import wx
 
 from . import konyvtar as KT
 from . import hangszin as HSZ
+from . import karaoke as KAR
 
 ALVAS_PERCEK = (5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60)
 TEKERES_MP = 5.0
@@ -77,6 +79,24 @@ LEJÁTSZÁS
   Ctrl+S ............. elalvás időzítő (5-től 60 percig)
   Ctrl+H ............. hangkimenet (fejhallgató, hangszóró) kiválasztása
   Ctrl+Shift+H ....... hangszín (basszus, magas, beszéd, meleg…)
+
+KARAOKE
+  Ctrl+Shift+K ....... az énekes eltüntetése, és ugyanezzel vissza
+Egy mesterséges intelligencia leválasztja az énekest az éppen szóló számról.
+A gépeden dolgozik, a zenéd nem megy fel sehová. Az első alkalommal egyszer le
+kell tölteni. Amíg készül, a zene szól tovább, és ha kész, ugyanonnan vált át.
+A kész karaokét megjegyzi, másodszorra azonnal szól. A legtöbb számnál szép az
+eredmény, de nem mindegyiknél tökéletes. A leválasztó a Deezer Spleeter (MIT
+licenc), a motor a sherpa-onnx (Apache 2.0 licenc).
+
+TALÁLD KI!
+  Ctrl+J ............. zenekvíz abból, ami épp a listában van
+Megszólal pár másodperc egy számból, és rá kell jönnöd, mi az. Szóköz: a
+megfejtés, még egy Szóköz: eltaláltam. Jobbra nyíl: a következő. Balra nyíl:
+hosszabb részlet, eggyel kevesebb pontért. Egy kör tíz feladvány, egy találat
+legfeljebb három pont. A headset gombjaival is játszható: lejátszás, következő,
+előző. Ha legalább négy számból készült már karaoke, bekapcsolható a nehezített
+játék: ott csak az énekes hangját hallod, zene nélkül.
 
 HEADSET ÉS MÉDIABILLENTYŰK
 A bluetooth fejhallgató vagy hangszóró saját gombjai is működnek: lejátszás,
@@ -316,6 +336,12 @@ class ZeneFrame(wx.Frame):
         self._megall = threading.Event()
         self._accessibles = []
         self._lejatszo = None
+        self._karaoke_szol = False       # az éppen szóló szám ének nélkül megy
+        self._karaoke_munka = KAR.Munkas(
+            lambda ut, e: wx.CallAfter(self._karaoke_kesz, ut, e),
+            lambda sz: wx.CallAfter(self._allapot, sz),
+            lambda ut, p: wx.CallAfter(self._karaoke_halad, ut, p))
+        self._kviz = None
 
         self._build()
         self.Bind(wx.EVT_CLOSE, self._on_close)
@@ -473,6 +499,9 @@ class ZeneFrame(wx.Frame):
         tetel("Hangs&zín… (most: %s)\tCtrl+Shift+H"
               % HSZ.mondat(self._hangszin, self._hangszin_eros).rstrip("."),
               self._hangszin_parbeszed)
+        tetel("Karaoke, az énekes nélkül\tCtrl+Shift+K", self._karaoke_valt,
+              self._karaoke_szol)
+        tetel("Találd ki! zenekvíz…\tCtrl+J", self._kviz_indul)
         m.AppendSeparator()
         tetel("&Keresés a számok közt…\tCtrl+F", self._keres)
         tetel("Következő találat\tF3", self._kovetkezo_talalat)
@@ -999,6 +1028,12 @@ class ZeneFrame(wx.Frame):
         self._lejatszik(szam, i, attunessel)
 
     def _lejatszik(self, szam, index, attunessel, elo=""):
+        # ugyanannak a számnak az ISMÉTLÉSE karaokéban marad, új szám nem
+        elozo = self._szolo_szam
+        kar = (KAR.kesz(szam.ut) if self._karaoke_szol and elozo is not None
+               and elozo.ut == szam.ut else None)
+        self._karaoke_szol = kar is not None
+        ut = kar["kiseret"] if kar else szam.ut
         self._index = index
         self._szolo_szam = szam
         self._lejatszas_folyamatban = True
@@ -1007,9 +1042,9 @@ class ZeneFrame(wx.Frame):
         h = KT.hossz(szam.ut)
         m = self._motor()
         if attunessel:
-            m.attunes_ra(szam.ut, h)
+            m.attunes_ra(ut, h)
         else:
-            m.jatszik(szam.ut, h)
+            m.jatszik(ut, h)
         self._media.allapot(True, szam.felirat())
         self._allapot(elo + self._sor(szam))
 
@@ -1134,6 +1169,13 @@ class ZeneFrame(wx.Frame):
             else:
                 self._kedvenc_nezet_valt()
             return
+        # ⚠️ a Shiftes ág ELŐBB, különben a keverés elnyeli
+        if ctrl and shift and kod in (ord("K"), ord("k")):
+            self._karaoke_valt()
+            return
+        if ctrl and kod in (ord("J"), ord("j")):
+            self._kviz_indul()
+            return
         if ctrl and kod in (ord("K"), ord("k")):
             self._keveres_valt()
             return
@@ -1197,6 +1239,9 @@ class ZeneFrame(wx.Frame):
                 and not self._lejatszo.szunetel())
 
     def _media_frissit(self):
+        if self._kviz is not None:       # a címet nem áruljuk el a headsetnek
+            self._media.allapot(True, "Találd ki!")
+            return
         self._media.allapot(self._tenyleg_szol(),
                             self._szolo_szam.felirat()
                             if self._szolo_szam is not None else "")
@@ -1204,6 +1249,9 @@ class ZeneFrame(wx.Frame):
     def _media_gomb(self, gomb):
         """Gombnyomás a headseten. Akkor is jön, ha más ablak van elöl."""
         if self._closing:
+            return
+        if self._kviz is not None:
+            self._kviz.gomb(gomb)
             return
         szol = self._tenyleg_szol()
         if gomb in ("szunet", "stop"):
@@ -1225,6 +1273,119 @@ class ZeneFrame(wx.Frame):
                 self._lep(1)
         elif gomb == "elozo":
             self._lep(-1)
+
+    # ---- karaoke -----------------------------------------------------------
+
+    def _karaoke_valt(self):
+        """Ctrl+Shift+K: az énekes ki, és ugyanezzel vissza."""
+        s = self._szolo_szam
+        if s is None or self._lejatszo is None or not self._lejatszo.szol():
+            self._allapot("Előbb indíts el egy számot, abból lesz karaoke.")
+            return
+        if self._karaoke_szol:
+            if self._lejatszo.csere(s.ut):
+                self._karaoke_szol = False
+                self._allapot("Az énekes visszajött.")
+            else:
+                self._allapot("Áttűnés közben nem megy, próbáld újra.")
+            return
+        kesz = KAR.kesz(s.ut)
+        if kesz:
+            self._karaoke_be(kesz)
+            return
+        m = self._karaoke_munka
+        if m.ut:
+            mi = ("Még tart a letöltés" if m.letolt else
+                  "Már készül" if m.ut == s.ut else
+                  "Most egy másik számból készül karaoke")
+            self._allapot(f"{mi}, {m.szazalek} százalék.")
+            return
+        if not KAR.telepitve():
+            d = wx.MessageDialog(
+                self, "A karaokéhoz egyszer le kell tölteni egy mesterséges "
+                f"intelligenciát, körülbelül {KAR.letoltes_mega()} megabájt. "
+                "Utána internet nélkül, a gépeden dolgozik, a zenéd nem megy "
+                "fel sehová. Letöltöd most?", "Karaoke",
+                wx.YES_NO | wx.ICON_QUESTION)
+            try:
+                if d.ShowModal() != wx.ID_YES:
+                    return
+            finally:
+                d.Destroy()
+            self._allapot("Letöltöm, aztán rögtön készül a karaoke. "
+                          "A zene közben szól tovább.")
+        else:
+            self._allapot("Készül a karaoke. A zene közben szól tovább.")
+        m.indit(s.ut, KT.hossz(s.ut))
+
+    def _karaoke_be(self, kesz, elo=""):
+        if not self._lejatszo.csere(kesz["kiseret"]):
+            self._allapot("A karaoke kész. Áttűnés közben nem tudok váltani, "
+                          "nyomd meg újra: Ctrl+Shift+K.")
+            return
+        self._karaoke_szol = True
+        self._allapot(elo + ("Karaoke! Énekelj te!" if kesz["van_enek"] else
+                             "Karaoke, de ebben a számban nem találtam éneket."))
+
+    def _karaoke_kesz(self, ut, kesz):
+        if self._closing or not kesz or self._kviz is not None:
+            return
+        s = self._szolo_szam
+        if (s is not None and s.ut == ut and not self._karaoke_szol
+                and self._lejatszo is not None and self._lejatszo.szol()):
+            self._karaoke_be(kesz)
+        else:
+            self._allapot("Elkészült a karaoke: " + KT.szam_utbol(ut).cim
+                          + ". Indítsd el a számot, és Ctrl+Shift+K.")
+
+    def _karaoke_halad(self, ut, szazalek):
+        if self._closing or self._kviz is not None:
+            return
+        if szazalek:
+            self._allapot(f"{szazalek} százalék.")
+        else:
+            self._allapot("A letöltés kész, készül a karaoke.")
+
+    # ---- Találd ki! ---------------------------------------------------------
+
+    def _kviz_indul(self):
+        """Ctrl+J: zenekvíz abból, ami épp a listában látszik."""
+        from . import kviz as KV
+        if self._kviz is not None:
+            return
+        szamok = [s for s in self._szamok if os.path.isfile(s.ut)] \
+            if len(self._szamok) < 500 else list(self._szamok)
+        if len(szamok) < KV.MIN_SZAM:
+            self._allapot(f"A játékhoz legalább {KV.MIN_SZAM} szám kell a "
+                          "listában.")
+            return
+        szolt = self._tenyleg_szol()
+        if szolt:
+            self._lejatszo.szunet_valt()
+
+        def beallit(p):
+            if self._kimenet:
+                p.set_device(self._kimenet)
+            p.set_audio_filter(HSZ.szuro(self._hangszin, self._hangszin_eros))
+
+        self._kviz = d = KV.KvizAblak(
+            self, szamok, KAR.enekesek(szamok),
+            lambda sz: _mondd(self.main, sz), KT.hossz, self._hangero, beallit)
+        self._media_frissit()
+        try:
+            d.ShowModal()
+        finally:
+            self._kviz = None
+            d.lezar()
+            d.Destroy()
+            del d
+            # a halott ablakot a FŐ szálon takarítsuk el, ne egy hangszálon
+            wx.CallAfter(gc.collect)
+        if self._closing:
+            return
+        if szolt and self._lejatszo.szol() and self._lejatszo.szunetel():
+            self._lejatszo.szunet_valt()
+        self._media_frissit()
 
     def _teker(self, delta):
         if self._lejatszo is None or not self._lejatszo.szol():
@@ -1407,6 +1568,8 @@ class ZeneFrame(wx.Frame):
             reszek.append("hangszín: "
                           + HSZ.mondat(self._hangszin,
                                        self._hangszin_eros).rstrip("."))
+        if self._karaoke_szol:
+            reszek.append("karaoke, az énekes nélkül")
         if self._alvas_vege:
             hatra = max(0, self._alvas_vege - time.time())
             reszek.append(f"elalvásig {KT.ido_szoveg(hatra)}")
@@ -1455,6 +1618,8 @@ class ZeneFrame(wx.Frame):
         hatra = self._alvas_vege - time.time()
         if hatra <= 0:
             self._alvas_vege = 0.0
+            if self._kviz is not None:
+                self._kviz.leall()
             self._lejatszas_folyamatban = False
             if self._lejatszo is not None:
                 self._lejatszo.leallit()
@@ -1484,6 +1649,7 @@ class ZeneFrame(wx.Frame):
     def _on_close(self, e):
         self._closing = True
         self._media.bezar()
+        self._karaoke_munka.megall.set()
         self._megall.set()
         try:
             self._ora.Stop()
