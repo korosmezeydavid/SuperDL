@@ -23,7 +23,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest pywin32
+          pip install pytest pywin32 PyJWT==2.15.1
 
       - name: Szintaxis-ellenőrzés (teljes forrás)
         run: python -m compileall -q superdl modules_src tools superdl_gui.py superdl.py
