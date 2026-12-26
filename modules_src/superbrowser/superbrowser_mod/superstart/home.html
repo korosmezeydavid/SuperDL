@@ -1,0 +1,147 @@
+<!doctype html><html lang="hu"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Super Start</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f8;color:#142a40;font:18px/1.55 "Segoe UI",sans-serif}main,header{width:min(100% - 32px,960px);margin:auto}header,.row,form{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between;padding:18px 0}strong{font-size:1.35rem}strong span{color:#00675e}h1{font-size:clamp(1.7rem,4vw,2.4rem);margin:0}h2{display:inline;font-size:1.32rem}h3{font-size:1.12rem;margin:14px 0 6px}p{margin:6px 0 12px}a{color:#004fa0;text-underline-offset:3px}button,input,select,textarea,.tile{font:inherit;border:1px solid #71869a;color:inherit;background:white;border-radius:8px;max-width:100%;padding:8px 13px}button,summary{cursor:pointer;font-weight:600}button:hover,.tile:hover{background:#d9f4ed;color:#153e40}button.primary{background:#00695e;color:white;border-color:#00695e}*:focus-visible{outline:4px solid #e68100;outline-offset:3px}section,details{padding:18px 24px;margin:14px 0;background:white;border-radius:14px;border:1px solid #d5dfe6}section{background:#132f49;color:white;padding:25px}section input,section select{color:#142a40}section .primary{color:#102f36;background:#7de3ca}#q{flex:1;min-width:12em}li{margin:9px 0}ul{padding-left:22px}summary{color:#154263}textarea{width:100%}label{display:block;margin:8px 0}input[type=checkbox]{width:21px;height:21px;vertical-align:middle}.tile{display:inline-block;color:#064e76;margin:5px 6px 4px 0}small{display:block;color:#40566c}#status{position:sticky;bottom:0;background:#14324b;color:white;padding:10px;border-radius:8px}#status:empty{padding:0;margin:0} :focus{scroll-margin-block:5rem} #jump{margin:12px 0} #jump select{max-width:100%} #problem{color:#982020;font-weight:bold}footer{margin:24px 0}dialog{border:none;border-radius:14px;width:min(94%,560px);color:inherit}dialog::backdrop{background:#10263e99}dialog input{width:100%}dialog form{display:block}.row{margin:9px 0}.row span{flex:1;min-width:10em;overflow-wrap:anywhere}body{overflow-wrap:anywhere}
+</style>
+<header><strong>Super <span>Start</span></strong><button id="personal">Személyre szabás</button></header>
+<main><section><h1 id="hello"></h1><p id="date"></p>
+<form id="search" role="search"><input type="search" id="q" aria-label="Keresőkifejezés" placeholder="Mit keresel?" required><select id="engine" aria-label="Alapértelmezett kereső"></select><button class="primary">Keresés</button></form></section>
+<nav id="jump" aria-label="Ugrás a kezdőlapon" class="row"><label>Szakasz <select id="where"></select></label><button id="go">Ugrás</button></nav>
+<div id="blocks"></div><details id="settings"><summary><h2>Super Start beállításai</h2></summary>
+<label>Megszólítás <input id="name" maxlength="60"></label><label>Település az időjáráshoz <input id="city" maxlength="80"></label>
+<small>Az időjáráshoz az Open-Meteo kapja meg a település nevét. Üresen hagyva kikapcsolod.</small>
+<button id="profile">Személyes adatok mentése</button>
+<h3>Keresők</h3><p>A címsávban a rövidítés után írj szóközt, majd a keresett szöveget.</p><div id="engines"></div>
+<h3>Hírcsatornák</h3><div id="sources"></div>
+<h3>Szakaszok megjelenítése és sorrendje</h3><div id="order"></div>
+<h3>Beállítások és saját tartalmak</h3><p>A mentés tartalmazza a jegyzetet és az emlékeztetőket is.</p><div id="transfer" class="row"></div>
+</details><footer>Alt+Home • Super Start &nbsp; Ctrl+K • Keresés &nbsp; F5 • Frissítés</footer>
+<p role="status" aria-live="polite" aria-atomic="true" id="status"></p></main>
+<dialog id="edit" aria-labelledby="editorTitle"><form id="entry" novalidate><div id="problem" role="alert"></div><h2 id="editorTitle"></h2><div id="fields"></div><button class="primary">Mentés</button> <button type="button" id="cancel">Mégse</button></form></dialog>
+<script>
+window.initStart=function(data){window.initStart=null;const d=data.cfg, $=id=>document.getElementById(id);
+let cache=data.cache;
+const send=(action,arg)=> (window.superBrowser||window.chrome.webview).postMessage(JSON.stringify({start:data.token,action,arg}));
+function el(parent,tag,text){let x=document.createElement(tag);x.textContent=text;parent.append(x);return x}
+function btn(p,t,f,label){let x=el(p,'button',t);x.type='button';x.onclick=f;if(label)x.setAttribute('aria-label',label);return x}
+let announceTimer;
+function info(t){clearTimeout(announceTimer);$('status').textContent='';announceTimer=setTimeout(()=>$('status').textContent=t,90)}
+function go(){
+ const k=$('where').value;
+ if(k==='settings')return $('personal').click();
+ const body=$(k+'-body');
+ if(!body)return;
+ body.parentElement.open=true;
+ body.previousElementSibling.focus()
+}
+$('go').onclick=go;
+function jumps(){
+ let menu=$('where'),previous=menu.value;
+ menu.replaceChildren();
+ for(const k of d.order)if(!d.hidden.includes(k))menu.add(new Option(data.sections[k],k));
+ menu.add(new Option('Beállítások','settings'));
+ if([...menu.options].some(o=>o.value===previous))menu.value=previous
+}
+
+function save(refresh=false){send(refresh?'refresh':'save',d)}
+function clock(){
+ let now=new Date(),hour=now.getHours(),g=hour<5?'Jó éjszakát':hour<10?'Jó reggelt':hour<18?'Jó napot':'Jó estét';
+ $('hello').textContent=g+(d.name?', '+d.name:'')+'!';
+ $('date').textContent=now.toLocaleString('hu-HU',{dateStyle:'full',timeStyle:'short'});
+ if($('today')){let next=new Date(now);next.setDate(next.getDate()+1);
+ $('today').textContent='Ma '+names(now)+', holnap '+names(next)+' névnapja van.'}
+}
+const pad=x=>String(x).padStart(2,'0'),md=x=>pad(x.getMonth()+1)+'-'+pad(x.getDate()),names=x=>data.days[md(x)];
+const today=()=>new Date().getFullYear()+'-'+md(new Date());
+function engines(){
+ $('engine').replaceChildren();$('engines').replaceChildren();
+ for(let [n,k] of data.engines.concat(d.custom))$('engine').add(new Option(n,k,false,k===d.engine));
+ el($('engines'),'p',data.engines.map(([n,k])=>k+' – '+n).join(' • '));list('custom',$('engines'))
+}
+$('engine').onchange=()=>{d.engine=$('engine').value;save()};
+$('search').onsubmit=e=>{e.preventDefault();send('search',[$('q').value,$('engine').value])};
+$('personal').onclick=()=>{$('settings').open=true;$('name').focus()};
+btn($('settings'),'Vissza a keresőhöz',()=>$('q').focus());
+$('name').value=d.name;$('city').value=d.city;
+$('profile').onclick=()=>{d.name=$('name').value.trim();d.city=$('city').value.trim();clock();save(true);remote()};
+const specs={fav:['Kedvenc','Név','Webcím','Kategória'],media:['Média','Név','Rádió vagy podcast webcíme','Kategória'],feeds:['Hírcsatorna','Név','RSS vagy Atom webcím (https://)'],custom:['Kereső','Név','Rövidítés','Keresési cím, például https://example.org/?q={q}'],tasks:['Emlékeztető','Szöveg','Dátum']};
+function editor(k,i=-1){
+ let [title,...fields]=specs[k],old=d[k][i]||[];
+ $('problem').textContent='';$('editorTitle').textContent=title+(i<0?' hozzáadása':' szerkesztése');$('fields').replaceChildren();
+ let inputs=fields.map((t,j)=>{let x=el(el($('fields'),'label',t),'input','');x.required=t!=='Kategória';x.maxLength=2048;
+ if(k==='tasks'&&j===1)x.type='date';x.value=old[j]||(x.type==='date'?today():'');return x});
+ $('entry').onsubmit=e=>{e.preventDefault();let r=inputs.map(x=>x.value.trim());
+ function fail(j,t){
+  let x=inputs[j];x.setAttribute('aria-invalid','true');x.setAttribute('aria-describedby','problem');
+  $('problem').textContent=fields[j]+'. '+t;x.focus();
+  x.oninput=()=>{x.removeAttribute('aria-invalid');x.removeAttribute('aria-describedby');$('problem').textContent=''}
+ }
+ for(let j=0;j<inputs.length;j++)if(inputs[j].required&&!r[j])return fail(j,'Kötelező mező.');
+ if(!r[0])return fail(0,'Adj meg egy nevet vagy szöveget.');
+ if(k!=='tasks'){let j=k==='custom'?2:1;if(!r[j].includes('://'))r[j]='https://'+r[j];
+ try{let u=new URL(r[j]);if(!['http:','https:'].includes(u.protocol)||u.username||u.password||/\s/.test(r[j])||k==='feeds'&&u.protocol!=='https:')throw Error()}catch{return fail(j,'Adj meg érvényes webcímet.')}}
+ if(k==='custom'){r[1]=r[1].toLowerCase();if(!/^[a-z0-9_-]+$/.test(r[1])||data.engines.concat(d.custom.filter((_,j)=>j!==i)).some(x=>x[1]===r[1]))return fail(1,'Válassz egyedi rövidítést.');
+ if(r[2].split('{q}').length!==2)return fail(2,'Egyszer szerepeljen a {q} helyőrző.');if(old[1]===d.engine)d.engine=r[1]}
+ if(i<0)d[k].push(r);else d[k][i]=r;$('edit').close();changed(k,i<0?d[k].length-1:i)};
+ $('edit').showModal();inputs[0].focus()
+}
+$('cancel').onclick=()=>$('edit').close();
+function move(k,i,j){let a=d[k];[a[i],a[j]]=[a[j],a[i]];changed(k,j)}
+function controls(p,k,i,n){
+ let x=btn(p,'Fel',()=>move(k,i,i-1),n+' fel');x.disabled=!i;
+ x=btn(p,'Le',()=>move(k,i,i+1),n+' le');x.disabled=i===d[k].length-1;
+ if(k==='order')return;
+ btn(p,'Szerkesztés',()=>editor(k,i),n+' szerkesztése');
+ btn(p,'Törlés',()=>{if(k==='custom'&&d.engine===d[k][i][1])d.engine='g';d[k].splice(i,1);changed(k,Math.min(i,d[k].length-1))},n+' törlése')
+}
+function list(k,p){
+ d[k].forEach(([n,u,c],i)=>{if(k==='feeds'&&data.feeds.some(x=>x[1]===u))return;
+ let row=el(p,'div','');row.className='row';row.id=k+'-'+i;row.tabIndex=-1;row.setAttribute('role','group');row.setAttribute('aria-label',n+', '+(i+1)+'. elem, összesen '+d[k].length);
+ el(row,'span',n+(k==='custom'||k==='tasks'?' • '+u:c?' • '+c:''));controls(row,k,i,n)});
+ btn(p,specs[k][0]+' hozzáadása',()=>editor(k)).id='add-'+k
+}
+function changed(k,index){save(k==='feeds'||k==='order');if(k==='custom')engines();else if(k==='feeds'){sources();remote()}else if(k==='order'){order();blocks()}else blocks();
+ const row=$(k+'-'+index);
+ if(row){
+  let group=row.closest('details');if(group)group.open=true;
+  row.focus()
+ }else ($('add-'+k)||$('sources').querySelector('input')||$('where')).focus()
+}
+function checkbox(p,n,on,f){let l=el(p,'label',''),x=el(l,'input','');x.type='checkbox';x.checked=on;x.onchange=()=>f(x.checked);l.append(' '+n);return x}
+function sources(){let p=$('sources');p.replaceChildren();for(let r of data.feeds)checkbox(p,r[0],d.feeds.some(x=>x[1]===r[1]),on=>{d.feeds=d.feeds.filter(x=>x[1]!==r[1]);if(on)d.feeds.push(r);save(true);remote()});list('feeds',p)}
+function order(){let p=$('order');p.replaceChildren();d.order.forEach((k,i)=>{let row=el(p,'div','');row.className='row';let n=data.sections[k];checkbox(row,n,!d.hidden.includes(k),on=>{d.hidden=d.hidden.filter(x=>x!==k);if(!on)d.hidden.push(k);blocks();save(true)}).id='order-'+i;controls(row,'order',i,n)})}
+function link(p,n,u){let a=el(p,'a',n);a.href=u;return a}
+function blocks(){
+ jumps();$('blocks').replaceChildren();
+ for(let k of d.order){if(d.hidden.includes(k))continue;
+ let box=el($('blocks'),'details','');box.open=!d.collapsed.includes(k);let summary=el(box,'summary','');el(summary,'h2',data.sections[k]);
+ box.ontoggle=()=>{if(box.isConnected&&box.open===d.collapsed.includes(k)){d.collapsed=d.collapsed.filter(x=>x!==k);if(!box.open)d.collapsed.push(k);save()}};
+ let p=el(box,'div','');p.id=k+'-body';p.tabIndex=-1;
+ if(k==='day'){el(p,'p','').id='today';el(p,'p','').id='weather';let a=el(el(p,'label','Névnap másik napon '),'input','');a.type='date';a.value=today();let out=el(p,'output','');out.setAttribute('aria-live','polite');a.onchange=()=>out.textContent=data.days[a.value.slice(5)]||''}
+ if(k==='fav'||k==='media'){d[k].forEach(([n,u,c],i)=>{let a=link(p,(c?c+' · ':'')+n+(k==='fav'&&i<9?' (Alt+'+(i+1)+')':''),u);a.className='tile'});
+ btn(p,specs[k][0]+' hozzáadása',()=>editor(k)).id='add-'+k;if(d[k].length){let manage=el(p,'details','');el(manage,'summary',data.sections[k]+' szerkesztése');list(k,manage);manage.lastChild.remove()}}
+ if(k==='notes'){for(let [n,t] of d.tasks)if(t===today())el(p,'strong','Ma • '+n+' ');list('tasks',p);let a=el(el(p,'label','Gyors jegyzet'),'textarea','');a.rows=4;a.maxLength=12000;a.value=d.note;a.onchange=()=>{d.note=a.value;save()};a.oninput=()=>d.note=a.value;btn(p,'Jegyzet mentése',()=>save())}
+ if(k==='tools'){p.className='row';for(let [n,a] of [['Vágólap beillesztése a keresőbe','paste'],['Könyvjelzők','bookmarks'],['Előzmények','history'],['Letöltések','downloads'],['Kezdőlap beállítása','home'],['Súgó','help']])btn(p,n,()=>send(a))}
+ }
+ clock();remote()
+}
+function stamp(p,x){el(p,'small',(x?.failed?'A frissítés nem sikerült. ':'')+(x?.time?'Frissítve '+new Date(x.time*1000).toLocaleString('hu-HU'):x?.failed?'Nincs mentett adat.':'Betöltés…'))}
+function remote(){
+ if(data.private){if($('news-body'))$('news-body').textContent='Privát ablakban a hírek és az időjárás nem frissülnek.';return}let w=$('weather');if(w){w.replaceChildren();if(d.city){let x=cache['city:'+d.city];if(x?.value)el(w,'span',x.value+' • Open-Meteo');stamp(w,x)}}
+ let p=$('news-body');if(!p)return;
+ const active=document.activeElement,wasInside=p.contains(active),oldLink=active.closest('li')?.querySelector('a')?.href;
+ p.replaceChildren();
+ for(let [n,u] of d.feeds){let x=cache[u];el(p,'h3',n);stamp(p,x);let ul=el(p,'ul','');for(let [title,url] of x?.value||[])if(/^https?:\/\//i.test(url)){let li=el(ul,'li','');link(li,title,url);li.append(' ');btn(li,'Felolvasás',()=>send('say',title),'Cím felolvasása • '+title)}}
+ btn(p,'Hírcsatornák kiválasztása',()=>{$('settings').open=true;$('sources').querySelector('input').focus()});
+ if(wasInside){
+  const found=[...p.querySelectorAll('a')].find(a=>a.href===oldLink);
+  (found?(active.tagName==='BUTTON'?found.nextElementSibling:found):oldLink?p.previousElementSibling:p.lastElementChild).focus()
+ }
+}
+window.updateStart=(token,x,forced)=>{if(data.token===token){cache=x;remote();if(forced)info(Object.values(x).some(v=>v.failed)?'A frissítés részben vagy teljesen sikertelen.':'A frissítés befejeződött.')}};
+if(!data.private){btn($('transfer'),'Exportálás',()=>send('export'));btn($('transfer'),'Importálás',()=>send('import'))}else $('transfer').textContent='Privát ablakban csak ideiglenes változtatások lehetségesek.';
+engines();sources();order();blocks();setInterval(clock,30000);
+if(data.focus==='settings')$('personal').click();if(data.focus==='search')$('q').focus();
+window.pasteStart=text=>{$('q').value=text;$('q').focus()};window.info=info;send('ready')}
+</script></html>
