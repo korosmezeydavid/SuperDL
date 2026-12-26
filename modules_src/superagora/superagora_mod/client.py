@@ -7,11 +7,17 @@ class AgoraError(Exception):
     pass
 
 
+class AgoraAtmeneti(AgoraError):
+    """A szerver nem érdemben utasított el, csak épp nem elérhető."""
+
+
 def call(cfg, token, path, args=None, mutation=False):
     body = json.dumps({'path': path, 'args': args or {}, 'format': 'json'}).encode()
     status, payload = http_json(cfg['convex_url'].rstrip('/') +
         ('/api/mutation' if mutation else '/api/query'), body,
         {'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'})
+    if (status == 429 or status >= 500) and not (isinstance(payload, dict) and payload.get('status') == 'error'):
+        raise AgoraAtmeneti('A szerver most nem elérhető. Küldést ne ismételj automatikusan.')
     if status != 200 or not isinstance(payload, dict) or payload.get('status') != 'success':
         # Never render raw server errors, request URLs or tokens.
         raise AgoraError('A kérés nem sikerült. Lejárt belépés, hiányzó profil vagy hálózati hiba is lehet. Küldést ne ismételj automatikusan.')

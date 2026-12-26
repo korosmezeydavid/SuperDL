@@ -1,28 +1,31 @@
 """Friend list and incoming requests for the Windows client."""
-import threading
 import wx
 from . import client
+from .kozos import AgoraDialog, Allapot, allit, lista_tolt
 
 
-class FriendsDialog(wx.Dialog):
+class FriendsDialog(AgoraDialog):
+    SUGO = ('Ismerősök, kérelmek és letiltott tagok. A felső választóban döntöd el, melyik lista látszik.\n\n'
+            'Enter egy ismerősön: privát beszélgetés.\n'
+            'Enter egy kérelmen, vagy Shift+F10 bárhol: a választható műveletek.')
     STATES = ('friend', 'incoming', 'outgoing', 'blocked')
 
     def __init__(self, parent, cfg, get_token):
         super().__init__(parent, title='Agora – ismerősök', size=(600, 560))
         self.cfg, self.get_token = cfg, get_token
-        self.closed = self.busy = False
         self.items, self.cursor, self.is_done = [], None, True
         panel = wx.ScrolledWindow(self, style=wx.VSCROLL | wx.TAB_TRAVERSAL)
         panel.SetScrollRate(0, 12)
         box = wx.BoxSizer(wx.VERTICAL)
-        box.Add(wx.StaticText(panel, label='Lista:'), 0, wx.ALL, 6)
+        box.Add(wx.StaticText(panel, label='Melyik lista:'), 0, wx.ALL, 6)
         self.kind = wx.Choice(panel, choices=['Ismerősök', 'Beérkezett kérelmek', 'Elküldött kérelmek', 'Letiltottak'])
         self.kind.SetName('Ismerőslista típusa')
         self.kind.SetSelection(0)
         self.kind.Bind(wx.EVT_CHOICE, self._change)
         box.Add(self.kind, 0, wx.EXPAND | wx.ALL, 6)
-        self.status = wx.StaticText(panel, label='Betöltés…')
+        self.status = Allapot(panel, label='Betöltés…')
         box.Add(self.status, 0, wx.ALL, 6)
+        box.Add(wx.StaticText(panel, label='Ismerősök és kérelmek:'), 0, wx.LEFT, 6)
         self.list = wx.ListBox(panel)
         self.list.SetName('Ismerősök és kérelmek')
         self.list.Bind(wx.EVT_LISTBOX, self._select)
@@ -31,7 +34,7 @@ class FriendsDialog(wx.Dialog):
         self.detail = wx.TextCtrl(panel, style=wx.TE_MULTILINE | wx.TE_READONLY)
         self.detail.SetName('A kérelem személyes üzenete')
         box.Add(self.detail, 1, wx.EXPAND | wx.ALL, 6)
-        self.more = wx.Button(panel, label='Továbbiak betöltése')
+        self.more = wx.Button(panel, label='&Továbbiak betöltése')
         self.more.Bind(wx.EVT_BUTTON, self._more)
         box.Add(self.more, 0, wx.ALL, 6)
         row = wx.BoxSizer(wx.HORIZONTAL)
@@ -42,76 +45,75 @@ class FriendsDialog(wx.Dialog):
         self.reject.Bind(wx.EVT_BUTTON, lambda event: self._respond(False))
         row.Add(self.reject)
         box.Add(row, 0, wx.ALL, 6)
-        self.message = wx.Button(panel, label='Privát üzenet az ismerősnek')
+        self.message = wx.Button(panel, label='&Privát üzenet az ismerősnek')
         self.message.Bind(wx.EVT_BUTTON, self._message)
         box.Add(self.message, 0, wx.ALL, 6)
-        self.cancel = wx.Button(panel, label='Elküldött kérelem visszavonása')
+        self.cancel = wx.Button(panel, label='Elküldött kérelem &visszavonása')
         self.cancel.Bind(wx.EVT_BUTTON, lambda e: self._friend_action('cancelRequest', 'Visszavonod az ismerőskérést?'))
         box.Add(self.cancel, 0, wx.ALL, 6)
-        self.remove = wx.Button(panel, label='Ismerős eltávolítása')
+        self.remove = wx.Button(panel, label='&Ismerős eltávolítása')
         self.remove.Bind(wx.EVT_BUTTON, lambda e: self._friend_action('removeFriend', 'Eltávolítod az ismerőst?'))
         box.Add(self.remove, 0, wx.ALL, 6)
-        self.block = wx.Button(panel, label='Tag letiltása')
+        self.block = wx.Button(panel, label='Tag &letiltása')
         self.block.Bind(wx.EVT_BUTTON, lambda e: self._friend_action('blockMember', 'Letiltod a tagot? A kapcsolat és a függő kérés megszűnik.'))
         box.Add(self.block, 0, wx.ALL, 6)
-        self.unblock = wx.Button(panel, label='Tiltás feloldása')
+        self.unblock = wx.Button(panel, label='Tiltás &feloldása')
         self.unblock.Bind(wx.EVT_BUTTON, lambda e: self._friend_action('unblockMember', 'Feloldod a tiltást? Az ismerősség nem áll helyre automatikusan.'))
         box.Add(self.unblock, 0, wx.ALL, 6)
-        self.label = wx.Button(panel, label='Saját kapcsolati címke beállítása')
+        self.label = wx.Button(panel, label='Saját kapcsolati &címke beállítása')
         self.label.Bind(wx.EVT_BUTTON, self._set_label)
         box.Add(self.label, 0, wx.ALL, 6)
-        close = wx.Button(panel, wx.ID_CLOSE, 'Bezárás')
+        close = wx.Button(panel, wx.ID_CLOSE, '&Bezárás')
         close.Bind(wx.EVT_BUTTON, lambda event: self.Close())
         box.Add(close, 0, wx.ALL, 6)
         panel.SetSizer(box)
         panel.FitInside()
         self.Bind(wx.EVT_CLOSE, self._close)
+        self.Bind(wx.EVT_CHAR_HOOK, self._key)
+        self.list.Bind(wx.EVT_LISTBOX_DCLICK, lambda e: self._enter(self.list))
+        self._menut_kap(self.list)
         self._controls()
         self.kind.SetFocus()
         self._load(False)
 
-    def _close(self, event):
-        self.closed = True
-        self.EndModal(wx.ID_CLOSE)
-
     def _controls(self):
-        selected = self.list.GetSelection() != wx.NOT_FOUND
-        self.kind.Enable(not self.busy)
-        self.more.Enable(not self.busy and not self.is_done)
-        self.accept.Enable(not self.busy and selected and self.kind.GetSelection() == 1)
-        self.reject.Enable(not self.busy and selected and self.kind.GetSelection() == 1)
-        self.message.Enable(not self.busy and selected and self.kind.GetSelection() == 0)
-        self.cancel.Enable(not self.busy and selected and self.kind.GetSelection() == 2)
-        self.remove.Enable(not self.busy and selected and self.kind.GetSelection() == 0)
-        self.block.Enable(not self.busy and selected and self.kind.GetSelection() != 3)
-        self.unblock.Enable(not self.busy and selected and self.kind.GetSelection() == 3)
-        self.label.Enable(not self.busy and selected and self.kind.GetSelection() == 0)
+        van = self.list.GetSelection() != wx.NOT_FOUND
+        fajta = self.kind.GetSelection()
+        for gomb, be in ((self.more, not self.is_done), (self.accept, van and fajta == 1),
+                         (self.reject, van and fajta == 1), (self.message, van and fajta == 0),
+                         (self.cancel, van and fajta == 2), (self.remove, van and fajta == 0),
+                         (self.block, van and fajta != 3), (self.unblock, van and fajta == 3),
+                         (self.label, van and fajta == 0)):
+            allit(gomb, be, self.list)
 
-    def _run(self, action, done):
-        if self.busy:
-            return
-        token = self.get_token()
-        if not token:
-            self.status.SetLabel('A belépés megszűnt. Lépj be újra.')
-            return
-        self.busy = True
-        self._controls()
-        def worker():
-            try:
-                result, error = action(token), False
-            except Exception:
-                result, error = None, True
-            def finish():
-                if self.closed:
-                    return
-                self.busy = False
-                if error:
-                    self.status.SetLabel('A művelet nem sikerült. Ellenőrizd a kapcsolatot és a belépést.')
-                else:
-                    done(result)
-                self._controls()
-            wx.CallAfter(finish)
-        threading.Thread(target=worker, daemon=True).start()
+    def _enter(self, vezerlo):
+        if self.kind.GetSelection() == 0:
+            self._message(None)
+        else:
+            self._menu_mutat(self.list)
+        return True
+
+    def _vissza(self, vezerlo):
+        if vezerlo is not None and vezerlo == self.detail:
+            self.list.SetFocus()
+            return True
+        return False
+
+    def _frissit(self):
+        self._load(False)
+
+    def _menu_tetelek(self, lista):
+        if self._selected() is None:
+            return []
+        # Ugyanazok a műveletek, mint a gombokon; csak az, ami itt használható.
+        gombok = (self.message, self.accept, self.reject, self.cancel, self.label,
+                  self.remove, self.block, self.unblock)
+        def nyom(gomb):
+            esemeny = wx.CommandEvent(wx.wxEVT_BUTTON, gomb.GetId())
+            esemeny.SetEventObject(gomb)
+            gomb.GetEventHandler().ProcessEvent(esemeny)
+        return [(gomb.GetLabelText(), lambda g=gomb: nyom(g), True)
+                for gomb in gombok if gomb.IsThisEnabled()]
 
     def _change(self, event):
         self.items, self.cursor, self.is_done = [], None, True
@@ -126,17 +128,17 @@ class FriendsDialog(wx.Dialog):
         state = self.STATES[self.kind.GetSelection()]
         cursor = self.cursor if append else None
         self.status.SetLabel('Lista betöltése…')
+        hely = max(0, self.list.GetSelection())
         def done(page):
             self.items = (self.items if append else []) + page['page']
             self.cursor = page.get('continueCursor')
             self.is_done = page.get('isDone', True)
-            self.list.Set([self._item_label(item) for item in self.items])
-            if self.items:
-                self.list.SetSelection(0)
-                self._select(None)
-            self.status.SetLabel(f'{len(self.items)} bejegyzés betöltve.')
+            lista_tolt(self.list, [self._item_label(item) for item in self.items], hely)
+            self.detail.ChangeValue('')
+            self._select(None)
+            self.status.SetLabel(f'{len(self.items)} bejegyzés.' if self.items else 'Ez a lista üres.')
         self._run(lambda token: client.blocked_members(self.cfg, token, cursor) if state == 'blocked'
-                  else client.friend_list(self.cfg, token, state, cursor), done)
+                  else client.friend_list(self.cfg, token, state, cursor), done, reading=True)
 
     @staticmethod
     def _item_label(item):
@@ -154,7 +156,7 @@ class FriendsDialog(wx.Dialog):
 
     def _respond(self, accept):
         index = self.list.GetSelection()
-        if self.busy or self.kind.GetSelection() != 1 or not 0 <= index < len(self.items):
+        if self.kind.GetSelection() != 1 or not 0 <= index < len(self.items):
             return
         profile_id = self.items[index].get('profileId')
         if not isinstance(profile_id, str):
@@ -162,6 +164,7 @@ class FriendsDialog(wx.Dialog):
             return
         self.status.SetLabel('Kérelem feldolgozása…')
         def done(result):
+            self.status.SetLabel('Kérelem elfogadva.' if accept else 'Kérelem elutasítva.')
             wx.CallAfter(self._load, False)
         self._run(lambda token: client.respond_friend(self.cfg, token, profile_id, accept), done)
 
@@ -179,7 +182,7 @@ class FriendsDialog(wx.Dialog):
         dialog.ShowModal()
         dialog.Destroy()
         if not self.closed:
-            self.message.SetFocus()
+            self.list.SetFocus()
 
     def _selected(self):
         index = self.list.GetSelection()
@@ -195,7 +198,7 @@ class FriendsDialog(wx.Dialog):
             return
         self.status.SetLabel('Művelet folyamatban…')
         def done(result):
-            self.status.SetLabel('Művelet feldolgozva; a lista frissül.')
+            self.status.SetLabel('Kész: ' + name + '.')
             wx.CallAfter(self._load, False)
         self._run(lambda token: client.friend_action(self.cfg, token, profile_id, action), done)
 
@@ -224,6 +227,6 @@ class FriendsDialog(wx.Dialog):
                 self.status.SetLabel('Az egyéni címke 1–40 karakter legyen.')
                 return
         def done(result):
-            self.status.SetLabel('A saját címke mentve. A lista frissül.')
+            self.status.SetLabel('A saját címke mentve.')
             wx.CallAfter(self._load, False)
         self._run(lambda token: client.friend_label(self.cfg, token, item['profileId'], presets[index], custom), done)

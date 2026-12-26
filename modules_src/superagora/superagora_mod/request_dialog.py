@@ -2,15 +2,13 @@ import threading
 
 import wx
 
+from .kozos import AgoraDialog, FOGLALT
 
-class RequestDialog(wx.Dialog):
-    def _announce(self, message):
-        self.status.SetLabel(message)
-        wx.Accessible.NotifyEvent(wx.ACC_EVENT_OBJECT_NAMECHANGE, self.status, wx.OBJID_CLIENT, 0)
 
+class RequestDialog(AgoraDialog):
     def _run(self, action, done, error, *, reading=False):
         if self.busy:
-            self._announce('Művelet folyamatban. Próbáld újra később.')
+            self._announce(FOGLALT)
             return
         token = self.get_token()
         if not token:
@@ -27,7 +25,7 @@ class RequestDialog(wx.Dialog):
             self.busy = False
             if self.get_token() != token:
                 self._clear_view()
-                self._announce('A munkamenet megváltozott. Frissíts, mielőtt újra küldenél.')
+                self._announce('A munkamenet megváltozott. Frissíts F5-tel, mielőtt újra küldenél.')
             elif result is None:
                 if reading:
                     self._clear_view()
@@ -44,3 +42,13 @@ class RequestDialog(wx.Dialog):
             wx.CallAfter(finish, result)
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _vissza(self, vezerlo):
+        # A teljes szövegről az Escape a listára visz, onnan zár.
+        if vezerlo is not None and vezerlo == getattr(self, 'detail', None):
+            self.items.SetFocus()
+            return True
+        return False
+
+    def _frissit(self):
+        self._load(False)

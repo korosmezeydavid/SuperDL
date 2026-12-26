@@ -1,115 +1,121 @@
 """Browse and use accessible Agora rooms via the existing room APIs."""
 import wx
 from . import client
+from .kozos import AgoraDialog, Allapot, FOGLALT, allit, lista_tolt
 from .direct_messages import DirectMessagesDialog
 
 
 class CreateRoomDialog(wx.Dialog):
     def __init__(self, parent):
-        super().__init__(parent, title='Új Agora szoba', size=(500, 390))
-        panel = wx.Panel(self)
+        super().__init__(parent, title='Új Agora szoba', size=(500, 420),
+                         style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         box = wx.BoxSizer(wx.VERTICAL)
-        box.Add(wx.StaticText(panel, label='Szoba neve (2–60 karakter):'), 0, wx.ALL, 6)
-        self.name = wx.TextCtrl(panel)
+        box.Add(wx.StaticText(self, label='Szoba neve (2–60 karakter):'), 0, wx.ALL, 6)
+        self.name = wx.TextCtrl(self)
         self.name.SetName('Szoba neve')
         box.Add(self.name, 0, wx.EXPAND | wx.ALL, 6)
-        box.Add(wx.StaticText(panel, label='Szoba leírása (legfeljebb 300 karakter):'), 0, wx.ALL, 6)
-        self.description = wx.TextCtrl(panel, style=wx.TE_MULTILINE)
+        box.Add(wx.StaticText(self, label='Szoba leírása (legfeljebb 300 karakter):'), 0, wx.ALL, 6)
+        self.description = wx.TextCtrl(self, style=wx.TE_MULTILINE)
         self.description.SetName('Szoba leírása')
         box.Add(self.description, 1, wx.EXPAND | wx.ALL, 6)
-        box.Add(wx.StaticText(panel, label='Láthatóság; később nem módosítható:'), 0, wx.ALL, 6)
-        self.visibility = wx.Choice(panel, choices=['Nyilvános', 'Privát, meghívásos'])
+        box.Add(wx.StaticText(self, label='Láthatóság; később nem módosítható:'), 0, wx.ALL, 6)
+        self.visibility = wx.Choice(self, choices=['Nyilvános', 'Privát, meghívásos'])
         self.visibility.SetName('Szoba láthatósága')
         self.visibility.SetSelection(0)
         box.Add(self.visibility, 0, wx.EXPAND | wx.ALL, 6)
-        buttons = self.CreateButtonSizer(wx.OK | wx.CANCEL)
+        self.status = Allapot(self, label='')
+        box.Add(self.status, 0, wx.EXPAND | wx.ALL, 6)
+        buttons = wx.StdDialogButtonSizer()
+        ok = wx.Button(self, wx.ID_OK, '&Mentés')
+        ok.Bind(wx.EVT_BUTTON, self._ment)
+        buttons.AddButton(ok)
+        buttons.AddButton(wx.Button(self, wx.ID_CANCEL, 'Mé&gse'))
+        buttons.Realize()
         box.Add(buttons, 0, wx.EXPAND | wx.ALL, 6)
-        panel.SetSizer(box)
+        self.SetSizer(box)
         self.name.SetFocus()
+
+    def _ment(self, event):
+        # Hibás adatnál nyitva marad, hogy a beírt szöveg ne vesszen el.
+        if not 2 <= len(self.name.GetValue().strip()) <= 60:
+            self.status.SetLabel('A szoba neve 2–60 karakter legyen.')
+            self.name.SetFocus()
+        elif len(self.description.GetValue()) > 300:
+            self.status.SetLabel('A leírás legfeljebb 300 karakter lehet.')
+            self.description.SetFocus()
+        else:
+            event.Skip()
 
     def values(self):
         return self.name.GetValue(), self.description.GetValue(), self.visibility.GetSelection() == 1
 
 
-class RoomInvitesDialog(wx.Dialog):
+class RoomInvitesDialog(AgoraDialog):
+    HIBA = 'A művelet nem sikerült. Ellenőrizd a kapcsolatot és a jogosultságot.'
+    SUGO = 'Szobákba szóló meghívásaid. Enter vagy Shift+F10: elfogadás vagy elutasítás.'
+
     def __init__(self, parent, cfg, get_token):
         super().__init__(parent, title='Agora – szobameghívások', size=(560, 420))
         self.cfg, self.get_token = cfg, get_token
-        self.closed = self.busy = False
         self.items, self.cursor, self.done = [], None, True
         panel = wx.Panel(self)
         box = wx.BoxSizer(wx.VERTICAL)
-        self.status = wx.StaticText(panel, label='Meghívások betöltése…')
+        self.status = Allapot(panel, label='Meghívások betöltése…')
         box.Add(self.status, 0, wx.ALL, 6)
+        box.Add(wx.StaticText(panel, label='Beérkezett szobameghívások:'), 0, wx.LEFT, 6)
         self.list = wx.ListBox(panel)
         self.list.SetName('Beérkezett szobameghívások')
         box.Add(self.list, 1, wx.EXPAND | wx.ALL, 6)
-        self.more = wx.Button(panel, label='További meghívások')
+        self.more = wx.Button(panel, label='&További meghívások')
         self.more.Bind(wx.EVT_BUTTON, lambda e: self._load(True))
         box.Add(self.more, 0, wx.ALL, 6)
-        self.accept = wx.Button(panel, label='Meghívás elfogadása')
+        self.accept = wx.Button(panel, label='Meghívás &elfogadása')
         self.accept.Bind(wx.EVT_BUTTON, lambda e: self._respond(True))
         box.Add(self.accept, 0, wx.ALL, 6)
-        self.reject = wx.Button(panel, label='Meghívás elutasítása')
+        self.reject = wx.Button(panel, label='Meghívás el&utasítása')
         self.reject.Bind(wx.EVT_BUTTON, lambda e: self._respond(False))
         box.Add(self.reject, 0, wx.ALL, 6)
-        close = wx.Button(panel, wx.ID_CLOSE, 'Bezárás')
+        close = wx.Button(panel, wx.ID_CLOSE, '&Bezárás')
         close.Bind(wx.EVT_BUTTON, lambda e: self.Close())
         box.Add(close, 0, wx.ALL, 6)
         panel.SetSizer(box)
         self.Bind(wx.EVT_CLOSE, self._close)
+        self.Bind(wx.EVT_CHAR_HOOK, self._key)
+        self._menut_kap(self.list)
+        self.muveletek = (self.accept, self.reject)
         self.list.SetFocus()
+        self._controls()
         self._load(False)
 
-    def _close(self, event):
-        self.closed = True
-        self.EndModal(wx.ID_CLOSE)
+    def _controls(self):
+        allit(self.more, not self.done, self.list)
+        for gomb in self.muveletek:
+            allit(gomb, self.items, self.list)
 
-    def _run(self, action, done):
-        if self.closed or self.busy:
-            return
-        token = self.get_token()
-        if not token:
-            self.status.SetLabel('A belépés megszűnt. Lépj be újra.')
-            return
-        self.busy = True
-        for button in (self.more, self.accept, self.reject):
-            button.Disable()
-        import threading
-        def worker():
-            try:
-                result, error = action(token), False
-            except Exception:
-                result, error = None, True
-            def finish():
-                if self.closed:
-                    return
-                self.busy = False
-                if error:
-                    self.status.SetLabel('A művelet nem sikerült. Ellenőrizd a kapcsolatot és a jogosultságot.')
-                else:
-                    done(result)
-                self.more.Enable(not self.done)
-                self.accept.Enable(bool(self.items))
-                self.reject.Enable(bool(self.items))
-            wx.CallAfter(finish)
-        threading.Thread(target=worker, daemon=True).start()
+    def _frissit(self):
+        self._load(False)
+
+    def _enter(self, vezerlo):
+        self._menu_mutat(self.list)
+        return True
+
+    def _menu_tetelek(self, lista):
+        return [('Meghívás elfogadása', lambda: self._respond(True), self.items),
+                ('Meghívás elutasítása', lambda: self._respond(False), self.items)]
 
     def _load(self, append):
         cursor = self.cursor if append else None
         def done(page):
             self.items = (self.items if append else []) + page['page']
             self.cursor, self.done = page['continueCursor'], page['isDone']
-            self.list.Set([f"{item.get('title', 'Szoba')} – meghívó: {item.get('ownerNickname', 'ismeretlen')}"
-                           for item in self.items])
-            if self.items:
-                self.list.SetSelection(0)
-            self.status.SetLabel(f'{len(self.items)} meghívás.')
-        self._run(lambda token: client.room_invites(self.cfg, token, cursor), done)
+            lista_tolt(self.list, [f"{item.get('title', 'Szoba')} – meghívó: {item.get('ownerNickname', 'ismeretlen')}"
+                                   for item in self.items], self.list.GetSelection())
+            self.status.SetLabel(f'{len(self.items)} meghívás.' if self.items else 'Nincs függő meghívásod.')
+        self._run(lambda token: client.room_invites(self.cfg, token, cursor), done, reading=True)
 
     def _respond(self, accept):
         index = self.list.GetSelection()
-        if self.busy or not 0 <= index < len(self.items):
+        if not 0 <= index < len(self.items):
             self.status.SetLabel('Válassz ki egy meghívást.')
             return
         room_key = self.items[index].get('roomKey')
@@ -117,27 +123,31 @@ class RoomInvitesDialog(wx.Dialog):
             self.status.SetLabel('A meghívás nem érhető el.')
             return
         def done(result):
-            self.status.SetLabel('A meghívás feldolgozva.')
+            self.status.SetLabel('Meghívás elfogadva.' if accept else 'Meghívás elutasítva.')
             wx.CallAfter(self._load, False)
         self._run(lambda token: client.respond_room_invite(self.cfg, token, room_key, accept), done)
 
 
-class RoomPeopleDialog(wx.Dialog):
+class RoomPeopleDialog(AgoraDialog):
     """Paginated selection, invitation, and owner management."""
+    HIBA = 'Nem sikerült a művelet. Ellenőrizd a kapcsolatot és a jogosultságot.'
+    SUGO = 'A szoba tagjai vagy meghívottjai. Enter vagy Shift+F10: a kijelölt személyhez tartozó művelet.'
+
     def __init__(self, parent, cfg, get_token, room_key, mode):
         super().__init__(parent, title='Szoba – tagok és meghívások', size=(600, 450))
         self.cfg, self.get_token, self.room_key, self.mode = cfg, get_token, room_key, mode
-        self.closed = self.busy = False
         self.items, self.cursor, self.done = [], None, True
         panel = wx.Panel(self)
         box = wx.BoxSizer(wx.VERTICAL)
-        self.status = wx.StaticText(panel, label='Lista betöltése…')
+        self.status = Allapot(panel, label='Lista betöltése…')
         box.Add(self.status, 0, wx.ALL, 6)
+        nev = {'friends': 'Meghívható ismerősök', 'members': 'Szoba tagjai',
+               'invites': 'Függő szobameghívások'}[mode]
+        box.Add(wx.StaticText(panel, label=nev + ':'), 0, wx.LEFT, 6)
         self.list = wx.ListBox(panel)
-        self.list.SetName({'friends': 'Meghívható ismerősök', 'members': 'Szoba tagjai',
-                           'invites': 'Függő szobameghívások'}[mode])
+        self.list.SetName(nev)
         box.Add(self.list, 1, wx.EXPAND | wx.ALL, 6)
-        self.more = wx.Button(panel, label='Továbbiak betöltése')
+        self.more = wx.Button(panel, label='&Továbbiak betöltése')
         self.more.Bind(wx.EVT_BUTTON, lambda e: self._load(True))
         box.Add(self.more, 0, wx.ALL, 6)
         captions = {'friends': 'Kijelölt ismerős meghívása', 'members': 'Kijelölt tag eltávolítása',
@@ -145,46 +155,32 @@ class RoomPeopleDialog(wx.Dialog):
         self.action = wx.Button(panel, label=captions[mode])
         self.action.Bind(wx.EVT_BUTTON, self._action)
         box.Add(self.action, 0, wx.ALL, 6)
-        close = wx.Button(panel, wx.ID_CLOSE, 'Bezárás')
+        close = wx.Button(panel, wx.ID_CLOSE, '&Bezárás')
         close.Bind(wx.EVT_BUTTON, lambda e: self.Close())
         box.Add(close, 0, wx.ALL, 6)
         panel.SetSizer(box)
         self.Bind(wx.EVT_CLOSE, self._close)
+        self.Bind(wx.EVT_CHAR_HOOK, self._key)
+        self._menut_kap(self.list)
+        self.muveletek = (self.action,)
         self.list.SetFocus()
+        self._controls()
         self._load(False)
 
-    def _close(self, event):
-        self.closed = True
-        self.EndModal(wx.ID_CLOSE)
+    def _controls(self):
+        allit(self.more, not self.done, self.list)
+        for gomb in self.muveletek:
+            allit(gomb, self.items, self.list)
 
-    def _run(self, action, done):
-        if self.closed or self.busy:
-            return
-        token = self.get_token()
-        if not token:
-            self.status.SetLabel('A belépés megszűnt. Lépj be újra.')
-            return
-        self.busy = True
-        self.more.Disable()
-        self.action.Disable()
-        import threading
-        def worker():
-            try:
-                result, error = action(token), False
-            except Exception:
-                result, error = None, True
-            def finish():
-                if self.closed:
-                    return
-                self.busy = False
-                if error:
-                    self.status.SetLabel('Nem sikerült a művelet. Ellenőrizd a kapcsolatot és a jogosultságot.')
-                else:
-                    done(result)
-                self.more.Enable(not self.done)
-                self.action.Enable(bool(self.items))
-            wx.CallAfter(finish)
-        threading.Thread(target=worker, daemon=True).start()
+    def _frissit(self):
+        self._load(False)
+
+    def _enter(self, vezerlo):
+        self._menu_mutat(self.list)
+        return True
+
+    def _menu_tetelek(self, lista):
+        return [(self.action.GetLabelText(), lambda: self._action(None), self.items)]
 
     def _load(self, append):
         cursor = self.cursor if append else None
@@ -197,15 +193,14 @@ class RoomPeopleDialog(wx.Dialog):
                 entries = [item for item in entries if item.get('available', True)]
             self.items = (self.items if append else []) + entries
             self.cursor, self.done = page['continueCursor'], page['isDone']
-            self.list.Set([str(item.get('nickname') or 'Nem elérhető tag') + (' – tulajdonos' if item.get('isOwner') else '') for item in self.items])
-            if self.items:
-                self.list.SetSelection(0)
-            self.status.SetLabel(f'{len(self.items)} bejegyzés betöltve.' + ('' if self.done else ' További oldal elérhető.'))
-        self._run(action, done)
+            lista_tolt(self.list, [str(item.get('nickname') or 'Nem elérhető tag') + (' – tulajdonos' if item.get('isOwner') else '')
+                                   for item in self.items], self.list.GetSelection())
+            self.status.SetLabel((f'{len(self.items)} bejegyzés.' if self.items else 'A lista üres.') + ('' if self.done else ' További oldal elérhető.'))
+        self._run(action, done, reading=True)
 
     def _action(self, event):
         index = self.list.GetSelection()
-        if self.busy or not 0 <= index < len(self.items):
+        if not 0 <= index < len(self.items):
             self.status.SetLabel('Válassz ki egy tagot.')
             return
         item = self.items[index]
@@ -221,13 +216,20 @@ class RoomPeopleDialog(wx.Dialog):
                 return client.invite_to_room(self.cfg, token, self.room_key, item['profileId'])
             return client.room_person_action(self.cfg, token, self.room_key, item['profileId'], self.mode == 'invites')
         def done(result):
-            self.status.SetLabel('Művelet feldolgozva.')
+            self.status.SetLabel({'friends': 'Meghívás elküldve: ', 'members': 'Eltávolítva: ',
+                                  'invites': 'Meghívás visszavonva: '}[self.mode] + name)
             if self.mode != 'friends':
                 wx.CallAfter(self._load, False)
         self._run(action, done)
 
 
 class RoomsDialog(DirectMessagesDialog):
+    SUGO = ('Nyilvános és privát szobák.\n\n'
+            'Enter a szobán: belépés. Shift+F10 a szobán: szerkesztés, meghívás, tagok, kilépés.\n'
+            'Enter egy üzeneten: a teljes szöveg külön ablakban.\n'
+            'Az üzenetmezőben Enter: küldés, Shift+Enter: új sor.\n'
+            'Escape a szobából: vissza a szobák listájára. Onnan Escape: bezárás.')
+
     def __init__(self, parent, cfg, get_token, play_sound):
         super().__init__(parent, cfg, get_token, play_sound)
         self.room_edit_drafts = {}
@@ -237,21 +239,24 @@ class RoomsDialog(DirectMessagesDialog):
         self.history.SetName('Szoba üzenetei')
         self.draft.SetName('Szobába küldendő üzenet')
         self.open.SetLabel('Szoba megnyitása')
-        self.more.SetLabel('További nyilvános szobák')
-        self.send.SetLabel('Üzenet küldése a szobába')
+        self.more.SetLabel('&További nyilvános szobák')
+        self.send.SetLabel('Üzenet &küldése')
         self.read.Hide()
         panel = self.list.GetParent()
         box = panel.GetSizer()
-        for caption, callback in [('Új szoba létrehozása', self._create_room),
-                                  ('Kijelölt saját szoba szerkesztése', self._edit_room),
-                                  ('Szobameghívások', self._invitations),
-                                  ('Ismerős meghívása a saját privát szobába', self._invite_friend),
-                                  ('Saját szoba tagjainak kezelése', lambda e: self._manage_people('members')),
-                                  ('Függő meghívások kezelése', lambda e: self._manage_people('invites')),
-                                  ('Kilépés a kiválasztott szobából', self._leave_room)]:
+        self.szoba_muveletek = [('Ú&j szoba létrehozása', self._create_room),
+                                ('Kijelölt saját szoba &szerkesztése', self._edit_room),
+                                ('Szobameg&hívások', self._invitations),
+                                ('&Ismerős meghívása a saját privát szobába', self._invite_friend),
+                                ('Saját szoba ta&gjainak kezelése', lambda e: self._manage_people('members')),
+                                ('&Függő meghívások kezelése', lambda e: self._manage_people('invites')),
+                                ('Kilépés a ki&választott szobából', self._leave_room)]
+        for caption, callback in self.szoba_muveletek:
             button = wx.Button(panel, label=caption)
             button.Bind(wx.EVT_BUTTON, callback)
             box.Insert(box.GetItemCount() - 1, button, 0, wx.ALL, 5)
+        # A gombok később születtek: a Tab-sorrendben is a Bezárás elé valók.
+        self.close_button.MoveAfterInTabOrder(button)
         panel.Layout()
         panel.FitInside()
         self.Layout()
@@ -259,6 +264,13 @@ class RoomsDialog(DirectMessagesDialog):
     def _controls(self):
         super()._controls()
         self.read.Disable()
+
+    def _menu_tetelek(self, lista):
+        tetelek = super()._menu_tetelek(lista)
+        if lista == self.list:
+            tetelek += [(felirat.replace('&', ''), lambda m=muvelet: m(None), True)
+                        for felirat, muvelet in self.szoba_muveletek]
+        return tetelek
 
     @staticmethod
     def _convert(room):
@@ -268,7 +280,10 @@ class RoomsDialog(DirectMessagesDialog):
 
     def _edit_room(self, event):
         index = self.list.GetSelection()
-        if self.busy or not 0 <= index < len(self.threads):
+        if self.busy:
+            self.status.SetLabel(FOGLALT)
+            return
+        if not 0 <= index < len(self.threads):
             self.status.SetLabel('Válassz ki egy saját szobát.')
             return
         room = self.threads[index]
@@ -300,7 +315,7 @@ class RoomsDialog(DirectMessagesDialog):
 
     def _create_room(self, event):
         if self.busy:
-            self.status.SetLabel('Várd meg a folyamatban lévő műveletet.')
+            self.status.SetLabel(FOGLALT)
             return
         dialog = CreateRoomDialog(self)
         accepted = dialog.ShowModal() == wx.ID_OK
@@ -319,7 +334,7 @@ class RoomsDialog(DirectMessagesDialog):
 
     def _invitations(self, event):
         if self.busy:
-            self.status.SetLabel('Várd meg a folyamatban lévő műveletet.')
+            self.status.SetLabel(FOGLALT)
             return
         dialog = RoomInvitesDialog(self, self.cfg, self.get_token)
         dialog.ShowModal()
@@ -332,7 +347,7 @@ class RoomsDialog(DirectMessagesDialog):
 
     def _manage_people(self, mode):
         if self.busy:
-            self.status.SetLabel('Várd meg a folyamatban lévő műveletet.')
+            self.status.SetLabel(FOGLALT)
             return
         index = self.list.GetSelection()
         if not 0 <= index < len(self.threads):
@@ -350,7 +365,10 @@ class RoomsDialog(DirectMessagesDialog):
 
     def _leave_room(self, event):
         index = self.list.GetSelection()
-        if self.busy or not 0 <= index < len(self.threads):
+        if self.busy:
+            self.status.SetLabel(FOGLALT)
+            return
+        if not 0 <= index < len(self.threads):
             self.status.SetLabel('Válassz ki egy szobát.')
             return
         room = self.threads[index]
@@ -414,6 +432,8 @@ class RoomsDialog(DirectMessagesDialog):
             first = not self.history_initialized
             incoming = page['page']
             old = {m['id'] for m in self.messages}
+            if self.history_initialized and not older:
+                self._jelez_ujakat(incoming)
             if older:
                 self.messages.extend(m for m in incoming if m['id'] not in old)
             else:
@@ -422,14 +442,19 @@ class RoomsDialog(DirectMessagesDialog):
                 self.history_cursor, self.history_done = page['continueCursor'], page['isDone']
             display = list(reversed(self.messages))
             focus = wx.Window.FindFocus()
-            self.history.Set([self._message_label(m) for m in display])
+            labels = [self._message_label(m) for m in display]
+            if list(self.history.GetStrings()) != labels:
+                self.history.Set(labels)
             index = next((i for i, m in enumerate(display) if m['id'] == self._selected_id), len(display) - 1)
             if index >= 0:
                 self.history.SetSelection(index)
                 self._select_message(None)
             self.can_send = True
             self.history_initialized = True
-            self.status.SetLabel('Szoba megnyitva.' if self.messages else 'A szobában még nincs üzenet.')
+            if first:
+                self.status.SetLabel('Szoba megnyitva.' if self.messages else 'A szobában még nincs üzenet.')
+            elif older:
+                self.status.SetLabel(f'{len(self.messages)} üzenet betöltve.')
             self._controls()
             if first:
                 (self.history if self.messages else self.draft).SetFocus()
@@ -453,7 +478,7 @@ class RoomsDialog(DirectMessagesDialog):
         self._run(lambda token: client.room_send(self.cfg, token, room_key, text), done)
 
     def _timer(self, event):
-        if self.busy:
+        if self.busy or self.quiet_busy:
             self.timer.StartOnce(5000)
             return
         room_key = self.thread_id
@@ -463,6 +488,8 @@ class RoomsDialog(DirectMessagesDialog):
         def action(token):
             try:
                 return client.room_history(self.cfg, token, room_key), None
+            except client.AgoraAtmeneti:
+                return None, 'network'
             except client.AgoraError:
                 return None, 'access'
             except Exception:

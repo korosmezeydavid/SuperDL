@@ -3,6 +3,8 @@ import threading
 import time
 import wx
 from . import APP_TITLE
+from .kozos import (AllapotMezo, ENTER, FOGLALT, allit, helyi_menu, ido, masol, mond, sugo,
+                    uj_uzenetek)
 from .session import SavedSession
 
 CFG = {
@@ -10,6 +12,31 @@ CFG = {
     'client_id': 'NXqGWcMtliDDZOXcVlHWTfVhSPCEgqjX',
     'convex_url': 'https://next-loris-117.convex.cloud',
 }
+
+
+SUGO = """A te közösséged egy ablakban.
+
+FŐABLAK
+Belépés után a közös beszélgetés listáján állsz.
+Enter: a kijelölt üzenet teljes szövege. Escape: vissza a listára.
+Tabbal tovább jön az üzenetmező: Enter küld, Shift+Enter új sort ír.
+Az új üzenetek maguktól megjönnek, és el is hangzanak. Ezt lejjebb, az „Új üzenetek felolvasása” jelölőnégyzetben kapcsolhatod.
+
+UGRÁS A RÉSZEKRE
+Ctrl+1: privát üzenetek
+Ctrl+2: szobák
+Ctrl+3: fórum
+Ctrl+4: ismerősök és kérelmek
+Ctrl+5: tagok
+Ctrl+6: értesítések
+Ctrl+7: saját blogom
+Ctrl+8: saját profil
+Ctrl+9: becenév
+Ctrl+0: mi vár rám? Az olvasatlanok összefoglalása.
+Ugyanezek az Alt billentyűvel elérhető felső menüben is ott vannak.
+
+BELÉPÉS
+Ha bejelölöd a „Belépés megjegyzése” négyzetet, legközelebb magától beléptet."""
 
 
 class AgoraFrame(wx.Frame):
@@ -41,131 +68,188 @@ class AgoraFrame(wx.Frame):
         self.notification_counts = {}
         self.notification_delay = 10000
         self.active_dm_dialogs = 0
-        panel = wx.ScrolledWindow(self, style=wx.VSCROLL | wx.TAB_TRAVERSAL)
+        self._volt_lathato = False
+        self._tag_nezet = None
+        self._frissites_hiba = False
+        panel = self.panel = wx.ScrolledWindow(self, style=wx.VSCROLL | wx.TAB_TRAVERSAL)
         panel.SetScrollRate(0, 12)
         layout = wx.BoxSizer(wx.VERTICAL)
-        layout.Add(wx.StaticText(panel, label=APP_TITLE), 0, wx.ALL, 12)
-        self.status = wx.TextCtrl(panel, value='Nincs bejelentkezve. A belépés a rendszerböngészőben történik.',
-                                  style=wx.TE_MULTILINE | wx.TE_READONLY)
+        self.vendeg_resz, self.tag_resz = [], []
+
+        def add(vezerlo, resz=None, arany=0):
+            layout.Add(vezerlo, arany, wx.EXPAND | wx.ALL if arany else wx.ALL, 8)
+            if resz is not None:
+                resz.append(vezerlo)
+            return vezerlo
+
+        def gomb(felirat, muvelet, resz):
+            vezerlo = add(wx.Button(panel, label=felirat), resz)
+            vezerlo.Bind(wx.EVT_BUTTON, muvelet)
+            return vezerlo
+
+        # A létrehozás sorrendje egyben a Tab-sorrend, és a felirat mindig
+        # közvetlenül a vezérlője előtt születik (ebből lesz a felolvasott neve).
+        add(wx.StaticText(panel, label='Super Agora állapota:'))
+        self.status = add(AllapotMezo(panel, value='Nincs bejelentkezve. A belépés a rendszerböngészőben történik.',
+                                      style=wx.TE_MULTILINE | wx.TE_READONLY, size=(-1, 50)))
         self.status.SetName('Agora állapota')
-        layout.Add(self.status, 0, wx.EXPAND | wx.ALL, 8)
-        self.refresh_button = wx.Button(panel, label='Előzmények &frissítése')
-        self.refresh_button.Bind(wx.EVT_BUTTON, self._refresh)
-        layout.Add(self.refresh_button, 0, wx.ALL, 8)
-        self.members_button = wx.Button(panel, label='&Tagok böngészése')
-        self.members_button.Bind(wx.EVT_BUTTON, self._open_members)
-        self.members_button.Disable()
-        layout.Add(self.members_button, 0, wx.ALL, 8)
-        self.nickname_button = wx.Button(panel, label='Becenév beállítása vagy módosítása')
-        self.nickname_button.Bind(wx.EVT_BUTTON, self._edit_nickname)
-        self.nickname_button.Disable()
-        layout.Add(self.nickname_button, 0, wx.ALL, 8)
-        self.profile_button = wx.Button(panel, label='Saját profil szerkesztése')
-        self.profile_button.Bind(wx.EVT_BUTTON, self._open_profile)
-        self.profile_button.Disable()
-        layout.Add(self.profile_button, 0, wx.ALL, 8)
-        self.friends_button = wx.Button(panel, label='&Ismerősök és kérelmek')
-        self.friends_button.Bind(wx.EVT_BUTTON, self._open_friends)
-        self.friends_button.Disable()
-        layout.Add(self.friends_button, 0, wx.ALL, 8)
-        self.dm_button = wx.Button(panel, label='Privát &üzenetek')
-        self.dm_button.Bind(wx.EVT_BUTTON, self._open_dm)
-        self.dm_button.Disable()
-        layout.Add(self.dm_button, 0, wx.ALL, 8)
-        self.notifications_button = wx.Button(panel, label='&Értesítések')
-        self.notifications_button.Bind(wx.EVT_BUTTON, self._open_notifications)
-        self.notifications_button.Disable()
-        layout.Add(self.notifications_button, 0, wx.ALL, 8)
-        self.notification_summary_button = wx.Button(panel, label='Értesítések összefoglalása')
-        self.notification_summary_button.Bind(wx.EVT_BUTTON, self._show_notification_summary)
-        self.notification_summary_button.Disable()
-        layout.Add(self.notification_summary_button, 0, wx.ALL, 8)
-        self.rooms_button = wx.Button(panel, label='Szobák böngészése')
-        self.rooms_button.Bind(wx.EVT_BUTTON, self._open_rooms)
-        self.rooms_button.Disable()
-        layout.Add(self.rooms_button, 0, wx.ALL, 8)
-        self.forum_button = wx.Button(panel, label='Szöveges &fórum')
-        self.forum_button.Bind(wx.EVT_BUTTON, self._open_forum)
-        self.forum_button.Disable()
-        layout.Add(self.forum_button, 0, wx.ALL, 8)
-        self.blog_button = wx.Button(panel, label='Saját blogom')
-        self.blog_button.Bind(wx.EVT_BUTTON, self._open_blog)
-        self.blog_button.Disable()
-        layout.Add(self.blog_button, 0, wx.ALL, 8)
-        layout.Add(wx.StaticText(panel, label='Üzenetelőzmény – legutóbbi 50:'), 0, wx.LEFT, 8)
-        self.history_list = wx.ListBox(panel)
+
+        # Belépés előtt csak ez látszik.
+        self.login_button = gomb('&Bejelentkezés böngészővel', self._login, self.vendeg_resz)
+        self.resume_button = gomb('&Folytatás mentett belépéssel', self._resume, self.vendeg_resz)
+        self.remember = add(wx.CheckBox(panel, label='Belépés &megjegyzése ezen a Windows-fiókon'), self.vendeg_resz)
+        self.remember.SetValue(self.saved_session.path.is_file())
+
+        # Belépés után: elöl a közös beszélgetés, utána a többi rész.
+        add(wx.StaticText(panel, label='Közös beszélgetés, legutóbbi 50 üzenet:'), self.tag_resz)
+        self.history_list = add(wx.ListBox(panel, size=(-1, 140)), self.tag_resz, 2)
         self.history_list.SetName('Közös beszélgetés üzenetei')
         self.history_list.Bind(wx.EVT_LISTBOX, self._select_message)
-        layout.Add(self.history_list, 1, wx.EXPAND | wx.ALL, 8)
-        self.sender_profile_button = wx.Button(panel, label='Kijelölt üzenet küldőjének adatlapja')
-        self.sender_profile_button.Bind(wx.EVT_BUTTON, self._open_sender_profile)
-        self.sender_profile_button.Disable()
-        layout.Add(self.sender_profile_button, 0, wx.ALL, 8)
-        layout.Add(wx.StaticText(panel, label='Kijelölt üzenet teljes szövege:'), 0, wx.LEFT, 8)
-        self.detail = wx.TextCtrl(panel, value='Az előzmények bejelentkezés után jelennek meg.',
-                                  style=wx.TE_MULTILINE | wx.TE_READONLY)
+        self.history_list.Bind(wx.EVT_LISTBOX_DCLICK, lambda e: self.detail.SetFocus())
+        self.history_list.Bind(wx.EVT_CONTEXT_MENU, self._uzenet_menu)
+        add(wx.StaticText(panel, label='Kijelölt üzenet teljes szövege:'), self.tag_resz)
+        self.detail = add(wx.TextCtrl(panel, value='Az előzmények bejelentkezés után jelennek meg.',
+                                      style=wx.TE_MULTILINE | wx.TE_READONLY, size=(-1, 70)), self.tag_resz, 1)
         self.detail.SetName('Kijelölt üzenet teljes szövege')
-        layout.Add(self.detail, 1, wx.EXPAND | wx.ALL, 8)
-        layout.Add(wx.StaticText(panel, label='Üzenet (Ctrl+Enter: küldés, Enter: új sor):'), 0, wx.LEFT, 8)
-        self.draft = wx.TextCtrl(panel, style=wx.TE_MULTILINE)
+        add(wx.StaticText(panel, label='Üzenet (Enter: küldés, Shift+Enter: új sor):'), self.tag_resz)
+        self.draft = add(wx.TextCtrl(panel, style=wx.TE_MULTILINE, size=(-1, 70)), self.tag_resz, 1)
         self.draft.SetName('Elküldendő üzenet')
-        layout.Add(self.draft, 1, wx.EXPAND | wx.ALL, 8)
-        self.send_button = wx.Button(panel, label='Üzenet &küldése')
-        self.send_button.Bind(wx.EVT_BUTTON, self._send)
-        layout.Add(self.send_button, 0, wx.ALL, 8)
-        self.sound_enabled = wx.CheckBox(panel, label='Üzenethangok')
-        layout.Add(self.sound_enabled, 0, wx.ALL, 8)
-        self.other_sounds = wx.CheckBox(panel, label='Ismerőskérések, meghívások és gesztusok hangjai')
-        layout.Add(self.other_sounds, 0, wx.ALL, 8)
+        self.send_button = gomb('Üzenet &küldése', self._send, self.tag_resz)
+        self.sender_profile_button = gomb('Kijelölt üzenet küldőjének adatlapja', self._open_sender_profile, self.tag_resz)
+
+        self.dm_button = gomb('Privát &üzenetek', self._open_dm, self.tag_resz)
+        self.rooms_button = gomb('&Szobák', self._open_rooms, self.tag_resz)
+        self.forum_button = gomb('Szöveges &fórum', self._open_forum, self.tag_resz)
+        self.friends_button = gomb('&Ismerősök és kérelmek', self._open_friends, self.tag_resz)
+        self.members_button = gomb('&Tagok böngészése', self._open_members, self.tag_resz)
+        self.notifications_button = gomb('&Értesítések', self._open_notifications, self.tag_resz)
+        self.blog_button = gomb('Saját &blogom', self._open_blog, self.tag_resz)
+        self.profile_button = gomb('Saját &profil szerkesztése', self._open_profile, self.tag_resz)
+        self.nickname_button = gomb('Be&cenév beállítása vagy módosítása', self._edit_nickname, self.tag_resz)
+        self.notification_summary_button = gomb('Értesítések &összefoglalása', self._show_notification_summary, self.tag_resz)
+        self.refresh_button = gomb('Előzmények f&rissítése', self._refresh, self.tag_resz)
+
         from . import settings
         sound_settings = settings.load()
-        self.sound_enabled.SetValue(sound_settings['message_sounds'])
-        self.other_sounds.SetValue(sound_settings['notification_sounds'])
-        self.sound_enabled.Bind(wx.EVT_CHECKBOX, self._save_sound_settings)
-        self.other_sounds.Bind(wx.EVT_CHECKBOX, self._save_sound_settings)
-        self.sound_test = wx.Button(panel, label='Üzenethang kipróbálása')
-        self.sound_test.Bind(wx.EVT_BUTTON, lambda event: self._test_sound(False))
-        layout.Add(self.sound_test, 0, wx.ALL, 8)
-        self.notification_sound_test = wx.Button(panel, label='Értesítéshang kipróbálása')
-        self.notification_sound_test.Bind(wx.EVT_BUTTON, lambda event: self._test_sound(True))
-        layout.Add(self.notification_sound_test, 0, wx.ALL, 8)
-        self.remember = wx.CheckBox(panel, label='Belépés megjegyzése ezen a Windows-fiókon')
-        layout.Add(self.remember, 0, wx.ALL, 8)
-        self.resume_button = wx.Button(panel, label='Folytatás mentett belépéssel')
-        self.resume_button.Bind(wx.EVT_BUTTON, self._resume)
-        self.resume_button.Enable(self.saved_session.path.is_file())
-        layout.Add(self.resume_button, 0, wx.ALL, 8)
-        self.refresh_button.Disable()
-        self.send_button.Disable()
-        self.login_button = wx.Button(panel, label='&Bejelentkezés böngészővel')
-        self.logout_button = wx.Button(panel, label='&Kijelentkezés')
-        self.logout_button.Disable()
-        self.login_button.Bind(wx.EVT_BUTTON, self._login)
-        self.logout_button.Bind(wx.EVT_BUTTON, self._logout)
-        layout.Add(self.login_button, 0, wx.ALL, 8)
-        layout.Add(self.logout_button, 0, wx.ALL, 8)
+        self.read_messages = add(wx.CheckBox(panel, label='Új üzenetek felolvasása'), self.tag_resz)
+        self.sound_enabled = add(wx.CheckBox(panel, label='Üzenethangok'), self.tag_resz)
+        self.other_sounds = add(wx.CheckBox(panel, label='Ismerőskérések, meghívások és gesztusok hangjai'), self.tag_resz)
+        for negyzet, kulcs in ((self.read_messages, 'read_messages'), (self.sound_enabled, 'message_sounds'),
+                               (self.other_sounds, 'notification_sounds')):
+            negyzet.SetValue(sound_settings[kulcs])
+            negyzet.Bind(wx.EVT_CHECKBOX, self._save_sound_settings)
+        self.sound_test = gomb('Üzenethang kipróbálása', lambda event: self._test_sound(False), self.tag_resz)
+        self.notification_sound_test = gomb('Értesítéshang kipróbálása', lambda event: self._test_sound(True), self.tag_resz)
+        self.logout_button = gomb('Kije&lentkezés', self._logout, self.tag_resz)
         panel.SetSizer(layout)
-        panel.FitInside()
+        self._menusor()
         self.Bind(wx.EVT_CLOSE, self._close)
         self.Bind(wx.EVT_CHAR_HOOK, self._key)
+        self.Bind(wx.EVT_SHOW, self._megjelent)
+        self._controls()
         self.login_button.SetFocus()
 
+    def _menusor(self):
+        """Minden művelet a felső menüből is elérhető, gyorsbillentyűvel."""
+        sav = wx.MenuBar()
+        self.tag_menupontok, self.vendeg_menupontok = [], []
+
+        def pont(menu, felirat, muvelet, csoport=None):
+            tetel = menu.Append(wx.ID_ANY, felirat)
+            self.Bind(wx.EVT_MENU, muvelet, tetel)
+            if csoport is not None:
+                csoport.append(tetel)
+
+        tag, vendeg = self.tag_menupontok, self.vendeg_menupontok
+        menu = wx.Menu()
+        pont(menu, '&Frissítés\tF5', self._refresh, tag)
+        pont(menu, '&Bejelentkezés böngészővel', self._login, vendeg)
+        pont(menu, '&Kijelentkezés', self._logout, tag)
+        pont(menu, 'Be&zárás (Escape)', lambda e: self.Close())
+        sav.Append(menu, '&Agora')
+        menu = wx.Menu()
+        for i, (felirat, muvelet) in enumerate((
+                ('Privát &üzenetek', self._open_dm), ('&Szobák', self._open_rooms),
+                ('Szöveges &fórum', self._open_forum), ('&Ismerősök és kérelmek', self._open_friends),
+                ('&Tagok', self._open_members), ('&Értesítések', self._open_notifications),
+                ('Saját &blogom', self._open_blog), ('Saját &profil', self._open_profile),
+                ('Be&cenév', self._edit_nickname)), 1):
+            pont(menu, f'{felirat}\tCtrl+{i}', muvelet, tag)
+        pont(menu, 'Mi vár rám? Értesítések &összefoglalása\tCtrl+0', self._show_notification_summary, tag)
+        sav.Append(menu, 'U&grás')
+        menu = wx.Menu()
+        pont(menu, '&Súgó\tF1', lambda e: sugo(self, 'Super Agora', SUGO))
+        sav.Append(menu, 'Sú&gó')
+        self.SetMenuBar(sav)
+
+    def _megjelent(self, event):
+        event.Skip()
+        if event.IsShown() and not self._volt_lathato:
+            self._volt_lathato = True
+            # Aki megjegyeztette a belépését, annak ne kelljen külön gombot nyomnia.
+            if self.saved_session.path.is_file():
+                wx.CallAfter(self._resume, None)
+
+    def _uzenet_menu(self, event):
+        index = self.history_list.GetSelection()
+        van = 0 <= index < len(self.messages)
+        helyi_menu(self, self.history_list, [
+            ('Teljes szöveg', self.detail.SetFocus, van),
+            ('Üzenet másolása', self._masol, van),
+            ('Küldő adatlapja', lambda: self._open_sender_profile(None), van and not self.messages[index].get('mine')),
+        ], event)
+
+    def _masol(self):
+        index = self.history_list.GetSelection()
+        masol(self, self.messages[index]['body'] if 0 <= index < len(self.messages) else '')
+
     def _key(self, event):
-        if event.GetKeyCode() == wx.WXK_RETURN and event.ControlDown() and wx.Window.FindFocus() == self.draft:
-            self._send(None)
-        elif event.GetKeyCode() == wx.WXK_ESCAPE:
+        kod, hol = event.GetKeyCode(), wx.Window.FindFocus()
+        if kod in ENTER and hol == self.draft:
+            if event.ShiftDown():
+                self.draft.WriteText('\n')
+            else:
+                self._send(None)
+        elif kod in ENTER and hol == self.history_list:
+            self.detail.SetFocus()
+        elif kod == ord('C') and event.ControlDown() and hol == self.history_list:
+            self._masol()
+        elif kod == wx.WXK_ESCAPE and hol == self.detail:
+            self.history_list.SetFocus()
+        elif kod == wx.WXK_ESCAPE:
             self.Close()
         else:
             event.Skip()
 
-    def _worker(self, action, done):
+    def _controls(self):
+        """A gombok a belépés állapotát követik, a futó műveletét nem: így a
+        fókusz sosem marad kikapcsolt vagy eltűnt vezérlőn."""
+        bent = bool(self.tokens) or self._renewing_sub is not None
+        if bent != self._tag_nezet:
+            for vezerlo in self.tag_resz:
+                vezerlo.Show(bent)
+            for vezerlo in self.vendeg_resz:
+                vezerlo.Show(not bent)
+            self.panel.Layout()
+            self.panel.FitInside()
+        for vezerlo in self.tag_resz:
+            if vezerlo not in (self.draft, self.sender_profile_button):
+                vezerlo.Enable(bent)
+        for tetel in self.tag_menupontok:
+            tetel.Enable(bent)
+        for tetel in self.vendeg_menupontok:
+            tetel.Enable(not bent)
+        self.login_button.Enable(not bent)
+        self.remember.Enable(not bent)
+        self.resume_button.Enable(bool(not bent and self.saved_session.path.is_file()))
+        allit(self.sender_profile_button, bent and self.messages, self.history_list)
+        if bent != self._tag_nezet:
+            self._tag_nezet = bent
+            if self.IsThisEnabled():       # nyitott párbeszédablak alól nem lopunk fókuszt
+                (self.history_list if bent else self.login_button).SetFocus()
+
+    def _worker(self, action, done, munkamenet=False):
         self.busy = True
-        self.login_button.Disable()
-        self.logout_button.Disable()
-        self.refresh_button.Disable()
-        self.send_button.Disable()
-        self.resume_button.Disable()
-        self.remember.Disable()
         def run():
             try:
                 value, error = action(), None
@@ -177,53 +261,63 @@ class AgoraFrame(wx.Frame):
                     'A művelet nem sikerült. Ellenőrizd a kapcsolatot és a belépést. Kétes küldést ne ismételj automatikusan.')
             def finish():
                 if self.closed:
+                    if munkamenet:
+                        self._mentes_zaras_utan(value)
                     return
                 self.busy = False
                 done(value, error)
-                self.login_button.Enable(not bool(self.tokens))
-                self.logout_button.Enable(bool(self.tokens))
-                self.refresh_button.Enable(bool(self.tokens))
-                self.send_button.Enable(bool(self.tokens))
-                self.members_button.Enable(bool(self.tokens))
-                self.nickname_button.Enable(bool(self.tokens))
-                self.profile_button.Enable(bool(self.tokens))
-                self.friends_button.Enable(bool(self.tokens))
-                self.dm_button.Enable(bool(self.tokens))
-                self.notifications_button.Enable(bool(self.tokens))
-                self.notification_summary_button.Enable(bool(self.tokens))
-                self.rooms_button.Enable(bool(self.tokens))
-                self.forum_button.Enable(bool(self.tokens))
-                self.blog_button.Enable(bool(self.tokens))
-                self.sender_profile_button.Enable(bool(self.tokens) and bool(self.messages))
-                self.resume_button.Enable(not self.tokens and self.saved_session.path.is_file())
-                self.remember.Enable(not self.tokens)
+                self._controls()
             wx.CallAfter(finish)
         threading.Thread(target=run, daemon=True).start()
 
-    def _open_members(self, event):
-        if not self.tokens or self.busy:
+    def _mentes_zaras_utan(self, value):
+        """Belépés-megújítás közben bezárt ablak: az új belépő jegyet még eltesszük,
+        különben legközelebb újra a böngészőben kellene bejelentkezni."""
+        if self.remember_session and isinstance(value, tuple):
+            tokens, _, claims = value
+            try:
+                self.saved_session.save(tokens['refresh_token'], claims['sub'])
+            except Exception:
+                pass
+        self.saved_session.release()
+
+    def _hasznalhato(self):
+        if self.closed:
+            return False
+        if self._renewing_sub is not None:
+            self.status.ChangeValue('A belépés megújítása tart, próbáld újra egy pillanat múlva.')
+        elif not self.tokens:
+            self.status.ChangeValue('Előbb jelentkezz be.')
+        elif self.busy:
+            self.status.ChangeValue(FOGLALT)
+        else:
+            return True
+        return False
+
+    def _ablak(self, keszit):
+        """Egy rész megnyitása; bezárás után a fókusz oda tér vissza, ahonnan indult."""
+        if not self._hasznalhato():
             return
-        from .members import MembersDialog
-        dialog = MembersDialog(self, CFG, lambda: self.tokens.get('id_token'))
-        dialog.ShowModal()
-        dialog.Destroy()
+        honnan = wx.Window.FindFocus()
+        dialog = keszit(lambda: self.tokens.get('id_token'))
+        try:
+            dialog.ShowModal()
+        finally:
+            dialog.Destroy()
         if not self.closed:
-            self.members_button.SetFocus()
+            cel = honnan if honnan and honnan.IsShownOnScreen() and honnan.IsEnabled() else self.history_list
+            cel.SetFocus()
+
+    def _open_members(self, event):
+        from .members import MembersDialog
+        self._ablak(lambda token: MembersDialog(self, CFG, token))
 
     def _open_profile(self, event):
-        if not self.tokens or self.busy:
-            return
         from .own_profile import OwnProfileDialog
-        dialog = OwnProfileDialog(self, CFG, lambda: self.tokens.get('id_token'))
-        dialog.ShowModal()
-        dialog.Destroy()
-        if not self.closed:
-            self.profile_button.SetFocus()
+        self._ablak(lambda token: OwnProfileDialog(self, CFG, token))
 
     def _edit_nickname(self, event):
-        if self.closed or self.busy or not self.tokens:
-            return
-        if self._renew_if_due():
+        if not self._hasznalhato() or self._renew_if_due():
             return
         dialog = wx.TextEntryDialog(self, 'Add meg az Agora-becenevedet (2–30 karakter):',
                                     'Becenév', self.pending_nickname or self.current_nickname)
@@ -255,66 +349,32 @@ class AgoraFrame(wx.Frame):
         self._worker(action, done)
 
     def _open_friends(self, event):
-        if not self.tokens or self.busy:
-            return
         from .friends import FriendsDialog
-        dialog = FriendsDialog(self, CFG, lambda: self.tokens.get('id_token'))
-        dialog.ShowModal()
-        dialog.Destroy()
-        if not self.closed:
-            self.friends_button.SetFocus()
+        self._ablak(lambda token: FriendsDialog(self, CFG, token))
 
     def _open_dm(self, event, profile_id=None):
-        if not self.tokens or self.busy:
-            return
         from .direct_messages import DirectMessagesDialog
-        dialog = DirectMessagesDialog(self, CFG, lambda: self.tokens.get('id_token'),
-                                      self._play_sound, profile_id)
-        dialog.ShowModal()
-        dialog.Destroy()
-        if not self.closed:
-            self.dm_button.SetFocus()
+        self._ablak(lambda token: DirectMessagesDialog(self, CFG, token, self._play_sound, profile_id))
 
     def _open_notifications(self, event):
-        if not self.tokens or self.busy:
-            return
         from .notifications import NotificationsDialog
-        dialog = NotificationsDialog(self, CFG, lambda: self.tokens.get('id_token'))
-        dialog.ShowModal()
-        dialog.Destroy()
-        if not self.closed:
-            self.notifications_button.SetFocus()
+        self._ablak(lambda token: NotificationsDialog(self, CFG, token))
 
     def _open_blog(self, event):
-        if not self.tokens or self.busy:
-            return
         from .blog import BlogDialog
-        with BlogDialog(self, CFG, lambda: self.tokens.get('id_token')) as dialog:
-            dialog.ShowModal()
-        if not self.closed:
-            self.blog_button.SetFocus()
+        self._ablak(lambda token: BlogDialog(self, CFG, token))
 
     def _open_forum(self, event):
-        if not self.tokens or self.busy:
-            return
         from .forum import ForumDialog
-        with ForumDialog(self, CFG, lambda: self.tokens.get('id_token')) as dialog:
-            dialog.ShowModal()
-        if not self.closed:
-            self.forum_button.SetFocus()
+        self._ablak(lambda token: ForumDialog(self, CFG, token))
 
     def _open_rooms(self, event):
-        if not self.tokens or self.busy:
-            return
         from .rooms import RoomsDialog
-        dialog = RoomsDialog(self, CFG, lambda: self.tokens.get('id_token'), self._play_sound)
-        dialog.ShowModal()
-        dialog.Destroy()
-        if not self.closed:
-            self.rooms_button.SetFocus()
+        self._ablak(lambda token: RoomsDialog(self, CFG, token, self._play_sound))
 
     def _login(self, event):
         if self.busy:
+            self.status.ChangeValue('A belépés már folyamatban van.')
             return
         self.remember_session = self.remember.GetValue()
         self.status.ChangeValue('Belépés folyamatban. Fejezd be a rendszerböngészőben. Escape: megszakítás és bezárás.')
@@ -327,7 +387,7 @@ class AgoraFrame(wx.Frame):
             if status != 200 or payload.get('status') != 'success':
                 raise RuntimeError('API authentication failed')
             return tokens, discovery, claims
-        self._worker(action, self._accept_session)
+        self._worker(action, self._accept_session, munkamenet=True)
 
     def _accept_session(self, value, error):
         renewing, self._renewing_sub = self._renewing_sub, None
@@ -346,7 +406,7 @@ class AgoraFrame(wx.Frame):
                 self.draft.ChangeValue(draft)
         self.draft.Enable()
         self.session_generation += 1
-        message = 'Bejelentkezve. Az előzmények automatikusan frissülnek.'
+        message = 'Bejelentkezve.'
         if self.remember_session:
             try:
                 self.saved_session.save(self.tokens['refresh_token'], self.claims['sub'])
@@ -354,53 +414,80 @@ class AgoraFrame(wx.Frame):
                 self.remember_session = False
                 self.saved_session.release()
                 message += ' A titkosított mentés nem sikerült, ez a belépés csak az ablak bezárásáig él.'
-        self.status.ChangeValue(message)
+        self._frissites_hiba = False
+        if renewing:
+            self.status.csendben(message)      # óránkénti megújítás: nem zavarunk vele
+        else:
+            self.status.csendben(message)
+            self.notification_counts = {}
+            self._controls()
+            if self.IsShown():
+                self.Raise()
+                self.RequestUserAttention()
+                mond(self, message, mindig=True)
         wx.CallAfter(self._refresh, None)
-        self.notification_counts = {}
         self.notification_delay = 10000
         self.notification_timer.StartOnce(1)
 
     def _resume(self, event):
-        if self.busy or self.tokens:
-            return
-        try:
-            saved = self.saved_session.take()
-        except Exception:
-            self.saved_session.release()
-            self.status.ChangeValue('A mentett belépés nem olvasható, vagy egy másik Super Agora ablak használja.')
-            return
-        if not saved:
-            self.saved_session.release()
-            self.resume_button.Disable()
+        if self.closed or self.busy or self.tokens:
             return
         self.remember_session = True
-        self.status.ChangeValue('Mentett belépés megújítása…')
+        self.status.ChangeValue('Mentett belépés folytatása…')
         def action():
             from . import auth
-            return auth.renew(CFG, auth.discover(CFG), saved['refresh_token'], saved['sub'])
-        self._worker(action, self._accept_session)
+            # Előbb a kapcsolat: net nélkül a mentett belépéshez hozzá sem nyúlunk.
+            discovery = auth.discover(CFG)
+            try:
+                saved = self.saved_session.take()
+            except Exception as exc:
+                raise auth.AuthError('A mentett belépés nem olvasható, vagy egy másik Super Agora ablak használja.') from exc
+            if not saved:
+                raise auth.AuthError('Nincs mentett belépés. Jelentkezz be böngészővel.')
+            return auth.renew(CFG, discovery, saved['refresh_token'], saved['sub'])
+        self._worker(action, self._accept_session, munkamenet=True)
 
     def _renew_if_due(self):
         if not self.claims or self.claims['exp'] > time.time() + 60:
             return False
-        token, discovery, subject = self.tokens.get('refresh_token'), self.discovery, self.claims['sub']
+        tokens, claims = self.tokens, self.claims
+        token, subject = tokens.get('refresh_token'), claims['sub']
         self._renewing_sub = subject
-        try:
-            if self.remember_session:
-                self.saved_session.clear()
-        except OSError:
-            token = None
-        self.tokens = {}
-        self.claims = {}
+        self.tokens, self.claims = {}, {}
         self.refresh_timer.Stop()
         self.status.ChangeValue('Munkamenet megújítása…')
         def action():
             from . import auth
+            try:
+                discovery = auth.discover(CFG)
+            except Exception:
+                return None          # nincs kapcsolat; a belépő jegyet nem használtuk fel
+            if self.remember_session:
+                self.saved_session.clear()
             if not token:
                 raise RuntimeError('No refresh token')
             return auth.renew(CFG, discovery, token, subject)
-        self._worker(action, self._accept_session)
+        def done(value, error):
+            if error or value is not None:
+                self._accept_session(value, error)
+                return
+            # Átmeneti hálózathiány miatt ne kelljen újra bejelentkezni.
+            self._renewing_sub = None
+            self.tokens, self.claims = tokens, claims
+            self._frissites_uzenet('Nincs kapcsolat a szerverrel. A belépésed megmaradt, magától újrapróbálom.')
+            self.refresh_delay = min(self.refresh_delay * 2, 60000)
+            self._schedule_refresh()
+            self.notification_timer.StartOnce(self.notification_delay)
+        self._worker(action, done, munkamenet=True)
         return True
+
+    def _frissites_uzenet(self, szoveg):
+        """Ismétlődő háttérhiba: csak az elsőt mondjuk ki."""
+        if self._frissites_hiba:
+            self.status.csendben(szoveg)
+        else:
+            self.status.ChangeValue(szoveg)
+        self._frissites_hiba = True
 
     def _play_sound(self, incoming):
         if not self.sound_enabled.GetValue():
@@ -430,7 +517,8 @@ class AgoraFrame(wx.Frame):
         from . import settings
         try:
             settings.save({'message_sounds': self.sound_enabled.GetValue(),
-                           'notification_sounds': self.other_sounds.GetValue()})
+                           'notification_sounds': self.other_sounds.GetValue(),
+                           'read_messages': self.read_messages.GetValue()})
         except OSError:
             self.status.ChangeValue('A hangbeállítás mentése nem sikerült; ebben az ablakban használható marad.')
 
@@ -478,7 +566,7 @@ class AgoraFrame(wx.Frame):
     def _update_notification_counts(self, counts):
         controls = {
             'friends': (self.friends_button, '&Ismerősök és kérelmek'),
-            'rooms': (self.rooms_button, 'Szobák böngészése'),
+            'rooms': (self.rooms_button, '&Szobák'),
             'messages': (self.dm_button, 'Privát &üzenetek'),
             'gestures': (self.notifications_button, '&Értesítések'),
         }
@@ -498,7 +586,9 @@ class AgoraFrame(wx.Frame):
                     sound_sources.append(name)
             self.notification_counts[name] = count
         if changed:
-            self.status.ChangeValue('Új értesítés: ' + ', '.join(changed) + '.')
+            # A nyitott privát ablak maga mondja el az új üzenetet; ne halljuk kétszer.
+            (self.status.ChangeValue if sound_sources else self.status.csendben)(
+                'Új értesítés: ' + ', '.join(changed) + '.')
             if 'messages' in sound_sources:
                 self._play_sound(incoming=True)
             if any(name != 'messages' for name in sound_sources):
@@ -506,7 +596,9 @@ class AgoraFrame(wx.Frame):
 
     def _show_notification_summary(self, event):
         if not self.tokens:
+            self._hasznalhato()
             return
+        honnan = wx.Window.FindFocus()
         labels = [('friends', 'Beérkezett ismerőskérés'), ('rooms', 'Szobameghívás'),
                   ('messages', 'Olvasatlan privát beszélgetés'), ('gestures', 'Olvasatlan pacsi vagy puszi')]
         lines = [f"{label}: {self.notification_counts[key] if key in self.notification_counts else 'még nem sikerült lekérdezni'}"
@@ -514,18 +606,20 @@ class AgoraFrame(wx.Frame):
         dialog = wx.MessageDialog(self, '\n'.join(lines), 'Agora értesítések', wx.OK | wx.ICON_INFORMATION)
         dialog.ShowModal()
         dialog.Destroy()
-        if not self.closed:
-            self.notification_summary_button.SetFocus()
+        if not self.closed and honnan:
+            honnan.SetFocus()
 
     def _select_message(self, event):
         index = self.history_list.GetSelection()
         if 0 <= index < len(self.messages):
             m = self.messages[index]
-            self.detail.ChangeValue(f"{m['nickname']} – {m['sentAt']}\n{m['body']}")
+            self.detail.ChangeValue(f"{m['nickname']} – {ido(m['sentAt'])}\n{m['body']}")
 
     def _open_sender_profile(self, event):
         index = self.history_list.GetSelection()
-        if self.busy or not self.tokens or not 0 <= index < len(self.messages):
+        if not self._hasznalhato():
+            return
+        if not 0 <= index < len(self.messages):
             self.status.ChangeValue('Válassz ki egy üzenetet.')
             return
         message = self.messages[index]
@@ -544,13 +638,14 @@ class AgoraFrame(wx.Frame):
             self.history_list.SetFocus()
 
     def _auto_refresh(self, event):
-        self._refresh(None)
+        self._refresh(None, magatol=True)
 
     def _schedule_refresh(self):
         if not self.closed and self.tokens:
             self.refresh_timer.StartOnce(self.refresh_delay)
 
-    def _refresh(self, event):
+    def _refresh(self, event, magatol=False):
+        kezzel = event is not None
         if self.closed or self.refreshing or not self.tokens:
             return
         if self.busy:
@@ -575,19 +670,25 @@ class AgoraFrame(wx.Frame):
                 return
             if error:
                 self.refresh_delay = min(self.refresh_delay * 2, 60000)
-                self.status.ChangeValue(error + ' Automatikus frissítés újrapróbálása később.')
+                if kezzel:
+                    self._frissites_hiba = False
+                self._frissites_uzenet(error + ' Később magától újrapróbálom.')
                 self._schedule_refresh()
                 return
             self.refresh_delay = 5000
             own, messages = value
             self.current_nickname = own['nickname']
             seen = {m['id'] for m in self.messages}
-            if self.history_loaded and any(not m['mine'] and m['id'] not in seen for m in messages):
+            ujak = [m for m in messages if not m['mine'] and m['id'] not in seen] if self.history_loaded else []
+            if ujak:
                 self._play_sound(incoming=True)
+                uj_uzenetek(self, ujak)
+            # Csak akkor írjuk át, ha van miért: egy friss értesítés ne tűnjön el 5 másodperc múlva.
+            if not self.history_loaded or self._frissites_hiba or kezzel:
+                self.status.ChangeValue(('A kapcsolat helyreállt. ' if self._frissites_hiba else '') +
+                                        f"Becenév: {own['nickname']}. {len(messages)} üzenet a közös beszélgetésben.")
+            self._frissites_hiba = False
             self.history_loaded = True
-            status = f"Becenév: {own['nickname']}. {len(messages)} üzenet. Automatikus frissítés: 5 másodperc."
-            if self.status.GetValue() != status:
-                self.status.ChangeValue(status)
             if not messages and not self.messages:
                 self.detail.ChangeValue('Még nincs üzenet.')
             if messages == self.messages:
@@ -598,8 +699,8 @@ class AgoraFrame(wx.Frame):
             index = self.history_list.GetSelection()
             selected = self.messages[index]['id'] if 0 <= index < len(self.messages) else None
             self.messages = messages
-            self.sender_profile_button.Enable(bool(messages))
-            self.history_list.Set([f"{m['nickname']}{' (Te)' if m['mine'] else ''}: {m['body'].replace(chr(10), ' ')}" for m in messages])
+            allit(self.sender_profile_button, messages, self.history_list)
+            self.history_list.Set([f"{m['nickname']}{' (Te)' if m['mine'] else ''}: {' '.join(m['body'].splitlines())} – {ido(m['sentAt'])}" for m in messages])
             selection = next((i for i, m in enumerate(messages) if m['id'] == selected),
                              0 if selected and messages else len(messages) - 1)
             if selection >= 0:
@@ -627,7 +728,7 @@ class AgoraFrame(wx.Frame):
         threading.Thread(target=run, daemon=True).start()
 
     def _send(self, event):
-        if self.busy or not self.tokens:
+        if not self._hasznalhato():
             return
         if self.refreshing:
             # Sending can proceed alongside a read, but token rotation waits for the read to finish.
@@ -638,7 +739,8 @@ class AgoraFrame(wx.Frame):
             return
         text, token = self.draft.GetValue(), self.tokens['id_token']
         if not text.strip() or len(text.strip()) > 2000:
-            self.status.ChangeValue('Az üzenet 1–2000 karakter legyen.')
+            self.status.ChangeValue('Az üzenet üres.' if not text.strip() else
+                                    f'Az üzenet túl hosszú: {len(text.strip())} karakter, legfeljebb 2000 lehet.')
             return
         def action():
             from . import client
@@ -652,7 +754,6 @@ class AgoraFrame(wx.Frame):
                 self.status.ChangeValue('Üzenet elküldve.')
                 self._play_sound(incoming=False)
                 wx.CallAfter(self._refresh, None)
-            self.draft.SetFocus()
         self._worker(action, done)
 
     def _clear_account_view(self):
@@ -674,6 +775,7 @@ class AgoraFrame(wx.Frame):
 
     def _logout(self, event):
         if self.busy:
+            self.status.ChangeValue(FOGLALT)
             return
         if self.draft.GetValue() and wx.MessageBox(
                 'Kijelentkezéskor az el nem küldött üzenet elvész. Kijelentkezel?',
@@ -689,7 +791,8 @@ class AgoraFrame(wx.Frame):
         self._held_draft = None
         self._clear_account_view()
         self.saved_session.release()
-        self.status.ChangeValue('Helyi munkamenet törölve. Kijelentkezés ellenőrzése…')
+        self._controls()
+        self.status.ChangeValue('Kijelentkezés…')
         def action():
             from . import auth
             refresh = tokens.get('refresh_token')
@@ -703,13 +806,15 @@ class AgoraFrame(wx.Frame):
                     raise RuntimeError('Revocation failed')
             tokens.clear()
         def done(value, error):
-            self.status.ChangeValue('Helyben kijelentkezve. ' + (
-                'A szerveroldali visszavonás nem igazolt.' if error else
-                'A megújítás visszavonva. A már kiadott azonosító a lejáratáig érvényes maradhat.'))
-            self.login_button.SetFocus()
+            self.status.ChangeValue('Kijelentkeztél.' + (
+                ' A szerver ezt most nem igazolta vissza.' if error else ''))
         self._worker(action, done)
 
     def _close(self, event):
+        if (event.CanVeto() and self.IsShown() and self.draft.GetValue().strip() and wx.MessageBox(
+                'Van el nem küldött üzeneted, bezáráskor elvész. Bezárod a Super Agorát?', 'Super Agora',
+                wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self) != wx.YES):
+            return
         self.closed = True
         self.session_generation += 1
         self.refresh_timer.Stop()

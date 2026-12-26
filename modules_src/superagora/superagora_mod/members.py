@@ -1,7 +1,7 @@
 """Accessible, read-only member directory for the Windows Agora client."""
-import threading
 import wx
 from . import client
+from .kozos import AgoraDialog, Allapot, allit, lista_tolt
 
 VALUES = {
     'slim': 'vékony', 'average': 'átlagos', 'athletic': 'sportos',
@@ -16,12 +16,17 @@ VALUES = {
 }
 
 
-class MembersDialog(wx.Dialog):
+class MembersDialog(AgoraDialog):
+    HIBA = 'Nem sikerült a művelet. Ellenőrizd a kapcsolatot és a belépést.'
+    SUGO = ('Az Agora tagjai. Írj be egy becenevet és nyomj Entert, vagy böngészd az összes tagot.\n\n'
+            'Enter a listán: a tag adatlapja. Escape az adatlapról: vissza a listára.\n'
+            'Shift+F10: ismerősnek jelölés, pacsi, puszi.')
+
     def __init__(self, parent, cfg, get_token):
         super().__init__(parent, title='Agora – tagok', size=(620, 620))
         self.cfg, self.get_token = cfg, get_token
-        self.items, self.cursor, self.finished = [], None, False
-        self.closed, self.busy, self.generation = False, False, 0
+        self.items, self.cursor, self.finished = [], None, True
+        self.keresett = False
         panel = wx.Panel(self)
         box = wx.BoxSizer(wx.VERTICAL)
         box.Add(wx.StaticText(panel, label='Keresés becenévre; üresen az összes tag böngészhető:'), 0, wx.ALL, 8)
@@ -37,76 +42,71 @@ class MembersDialog(wx.Dialog):
         self.all_button.Bind(wx.EVT_BUTTON, self._browse)
         row.Add(self.all_button)
         box.Add(row, 0, wx.ALL, 8)
-        self.status = wx.StaticText(panel, label='Taglista betöltése…')
+        self.status = Allapot(panel, label='Taglista betöltése…')
         box.Add(self.status, 0, wx.ALL, 8)
+        box.Add(wx.StaticText(panel, label='Agora tagok:'), 0, wx.LEFT, 8)
         self.list = wx.ListBox(panel)
         self.list.SetName('Agora tagok')
         self.list.Bind(wx.EVT_LISTBOX_DCLICK, self._profile)
         box.Add(self.list, 1, wx.EXPAND | wx.ALL, 8)
-        self.more = wx.Button(panel, label='További tagok betöltése')
+        self.more = wx.Button(panel, label='To&vábbi tagok betöltése')
         self.more.Bind(wx.EVT_BUTTON, self._more)
         box.Add(self.more, 0, wx.ALL, 8)
-        self.open = wx.Button(panel, label='&Profil megnyitása')
+        self.open = wx.Button(panel, label='&Adatlap megnyitása')
         self.open.Bind(wx.EVT_BUTTON, self._profile)
         box.Add(self.open, 0, wx.ALL, 8)
+        box.Add(wx.StaticText(panel, label='Kiválasztott tag adatlapja:'), 0, wx.LEFT, 8)
         self.detail = wx.TextCtrl(panel, style=wx.TE_MULTILINE | wx.TE_READONLY)
-        self.detail.SetName('Kiválasztott tag profilja')
+        self.detail.SetName('Kiválasztott tag adatlapja')
         box.Add(self.detail, 1, wx.EXPAND | wx.ALL, 8)
         self.request = wx.Button(panel, label='Ismerősnek &jelölés')
         self.request.Bind(wx.EVT_BUTTON, self._request)
         box.Add(self.request, 0, wx.ALL, 8)
-        for caption, kind in [('Pacsi küldése', 'highFive'), ('Puszi küldése', 'kiss')]:
+        self.gestures = []
+        for caption, kind in [('Pa&csi küldése', 'highFive'), ('P&uszi küldése', 'kiss')]:
             button = wx.Button(panel, label=caption)
             button.Bind(wx.EVT_BUTTON, lambda event, k=kind: self._gesture(k))
             box.Add(button, 0, wx.ALL, 5)
-        close = wx.Button(panel, wx.ID_CLOSE, 'Bezárás')
+            self.gestures.append(button)
+        close = wx.Button(panel, wx.ID_CLOSE, '&Bezárás')
         close.Bind(wx.EVT_BUTTON, lambda event: self.Close())
         box.Add(close, 0, wx.ALL, 8)
         panel.SetSizer(box)
         self.Bind(wx.EVT_CLOSE, self._close)
+        self.Bind(wx.EVT_CHAR_HOOK, self._key)
+        self._menut_kap(self.list)
         self.search.SetFocus()
+        self._controls()
         self._load(False)
 
-    def _close(self, event):
-        self.closed = True
-        self.generation += 1
-        self.EndModal(wx.ID_CLOSE)
+    def _controls(self):
+        allit(self.open, self.items, self.list)
+        allit(self.more, not self.finished, self.list)
+        for gomb in (self.request, *self.gestures):
+            allit(gomb, self.items, self.list)
 
-    def _run(self, action, done):
-        if self.busy:
-            return
-        token = self.get_token()
-        if not token:
-            self.status.SetLabel('A belépés megszűnt. Lépj be újra.')
-            return
-        self.busy = True
-        self.search_button.Disable()
-        self.all_button.Disable()
-        self.more.Disable()
-        self.open.Disable()
-        generation = self.generation
-        def run():
-            try:
-                result, error = action(token), None
-            except Exception:
-                result, error = None, 'Nem sikerült a lekérés. Ellenőrizd a kapcsolatot és a belépést.'
-            def finish():
-                if self.closed or generation != self.generation:
-                    return
-                self.busy = False
-                self.search_button.Enable()
-                self.all_button.Enable()
-                self.open.Enable(bool(self.items))
-                self.more.Enable(not self.finished)
-                if error:
-                    self.status.SetLabel(error)
-                else:
-                    done(result)
-            wx.CallAfter(finish)
-        threading.Thread(target=run, daemon=True).start()
+    def _enter(self, vezerlo):
+        self._profile(None)
+        return True
+
+    def _vissza(self, vezerlo):
+        if vezerlo is not None and vezerlo == self.detail:
+            self.list.SetFocus()
+            return True
+        return False
+
+    def _frissit(self):
+        self._load(False)
+
+    def _menu_tetelek(self, lista):
+        van = 0 <= self.list.GetSelection() < len(self.items)
+        return [('Adatlap megnyitása', lambda: self._profile(None), van),
+                ('Ismerősnek jelölés…', lambda: self._request(None), van),
+                ('Pacsi küldése', lambda: self._gesture('highFive'), van),
+                ('Puszi küldése', lambda: self._gesture('kiss'), van)]
 
     def _search(self, event):
-        self.items, self.cursor, self.finished = [], None, False
+        self.keresett = True
         self._load(False)
 
     def _browse(self, event):
@@ -126,13 +126,13 @@ class MembersDialog(wx.Dialog):
         def done(page):
             self.items = (self.items if append else []) + page['page']
             self.cursor, self.finished = page['continueCursor'], page['isDone']
-            self.list.Set([item['nickname'] for item in self.items])
-            if self.items and self.list.GetSelection() == wx.NOT_FOUND:
-                self.list.SetSelection(0)
-            self.open.Enable(bool(self.items))
-            self.more.Enable(not self.finished)
-            self.status.SetLabel(f"{len(self.items)} tag betöltve." + (' Továbbiak tölthetők be.' if not self.finished else ''))
-        self._run(action, done)
+            lista_tolt(self.list, [item['nickname'] for item in self.items],
+                       self.list.GetSelection() if append else 0)
+            if self.keresett and self.items:
+                self.list.SetFocus()      # keresés után rögtön a találatokon
+            self.keresett = False
+            self.status.SetLabel('Nincs találat.' if not self.items else f"{len(self.items)} tag betöltve." + (' Továbbiak tölthetők be.' if not self.finished else ''))
+        self._run(action, done, reading=True)
 
     def _profile(self, event):
         index = self.list.GetSelection()
@@ -140,7 +140,7 @@ class MembersDialog(wx.Dialog):
             self.status.SetLabel('Válassz ki egy tagot.')
             return
         item = self.items[index]
-        self.status.SetLabel('Profil betöltése…')
+        self.status.SetLabel('Adatlap betöltése…')
         def done(profile):
             if not isinstance(profile, dict) or profile.get('status') != 'ok':
                 self.detail.ChangeValue('A profil nem érhető el.')
@@ -152,14 +152,14 @@ class MembersDialog(wx.Dialog):
                 if len(lines) <= 1:
                     lines.append('A tag nem osztott meg további adatokat.')
                 self.detail.ChangeValue('\n'.join(lines))
-            self.status.SetLabel('Profil betöltve.')
+            self.status.csendben('Adatlap betöltve.')
             self.detail.SetFocus()
-        self._run(lambda token: client.member_profile(self.cfg, token, item['profileId']), done)
+        self._run(lambda token: client.member_profile(self.cfg, token, item['profileId']), done, reading=True)
 
     def _request(self, event):
         index = self.list.GetSelection()
-        if self.busy or index == wx.NOT_FOUND or index >= len(self.items):
-            self.status.SetLabel('Válassz ki egy tagot, és várd meg a folyamatban lévő műveletet.')
+        if index == wx.NOT_FOUND or index >= len(self.items):
+            self.status.SetLabel('Válassz ki egy tagot.')
             return
         item = self.items[index]
         dialog = wx.TextEntryDialog(self, 'Írj személyes üzenetet a kéréshez (1–300 karakter):',
@@ -174,14 +174,13 @@ class MembersDialog(wx.Dialog):
             return
         self.status.SetLabel('Kérés küldése…')
         def done(result):
-            self.status.SetLabel('A kérés feldolgozva. Az állapotot az ismerőslistában ellenőrizheted.')
-            self.request.SetFocus()
+            self.status.SetLabel('Ismerőskérés elküldve. Az állapotot az ismerőslistában ellenőrizheted.')
         self._run(lambda token: client.friend_request(self.cfg, token, item['profileId'], note), done)
 
     def _gesture(self, kind):
         index = self.list.GetSelection()
-        if self.busy or index == wx.NOT_FOUND or index >= len(self.items):
-            self.status.SetLabel('Válassz ki egy tagot, és várd meg a folyamatban lévő műveletet.')
+        if index == wx.NOT_FOUND or index >= len(self.items):
+            self.status.SetLabel('Válassz ki egy tagot.')
             return
         item = self.items[index]
         caption = 'Pacsi' if kind == 'highFive' else 'Puszi'

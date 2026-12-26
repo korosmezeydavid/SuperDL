@@ -7,9 +7,9 @@ from modules_src.superagora.superagora_mod.window import AgoraFrame
 
 def test_sound_preferences_are_separate_and_persist(tmp_path):
     with patch.object(store, 'CONFIG_DIR', tmp_path):
-        assert settings.load() == {'message_sounds': False, 'notification_sounds': False}
-        settings.save({'message_sounds': True, 'notification_sounds': False})
-        assert settings.load() == {'message_sounds': True, 'notification_sounds': False}
+        assert settings.load() == {'message_sounds': False, 'notification_sounds': False, 'read_messages': True}
+        settings.save({'message_sounds': True, 'notification_sounds': False, 'read_messages': True})
+        assert settings.load() == {'message_sounds': True, 'notification_sounds': False, 'read_messages': True}
         content = (tmp_path / 'superagora-settings.json').read_text(encoding='utf-8')
         assert 'token' not in content and 'nickname' not in content
 
@@ -31,7 +31,7 @@ def test_sound_controls_and_test_buttons_respect_preference(tmp_path):
             frame._test_sound(True)
             frame._play_sound.assert_called_once_with(incoming=True)
             frame._play_notification_sound.assert_called_once()
-            assert settings.load() == {'message_sounds': True, 'notification_sounds': True}
+            assert settings.load() == {'message_sounds': True, 'notification_sounds': True, 'read_messages': True}
         finally:
             frame.Close()
             app.Yield()

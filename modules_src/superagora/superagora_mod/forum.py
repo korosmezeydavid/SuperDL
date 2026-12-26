@@ -4,6 +4,7 @@ import uuid
 import wx
 
 from . import client
+from .kozos import Allapot, ENTER, allit, ido, masol
 from .request_dialog import RequestDialog
 
 
@@ -46,6 +47,10 @@ def publish(cfg, token, topic_id, title, body, request_id):
 
 
 class ForumDialog(RequestDialog):
+    SUGO = ('A közös szöveges fórum.\n\n'
+            'Enter a témán: megnyitás. A témában Enter: a hozzászólás teljes szövege, Escape: vissza a listára.\n'
+            'Hosszabb szöveget írsz, ezért itt az Enter új sor, és a Ctrl+Enter küld.')
+
     def __init__(self, parent, cfg, get_token, topic=None):
         super().__init__(parent, title='Super Agora – ' + (topic['title'] if topic else 'Fórumtémák'),
                          size=(670, 640), style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
@@ -67,15 +72,17 @@ class ForumDialog(RequestDialog):
             control.Bind(wx.EVT_BUTTON, handler)
             return control
 
-        self.status = add(wx.StaticText(panel, label='Betöltés…'))
+        self.status = add(Allapot(panel, label='Betöltés…'))
+        add(wx.StaticText(panel, label='Hozzászólások:' if topic else 'Fórumtémák:'))
         self.items = add(wx.ListBox(panel, size=(-1, 120)), 1)
         self.items.SetName('Hozzászólások' if topic else 'Fórumtémák')
         self.items.Bind(wx.EVT_LISTBOX, self._read)
         self.items.Bind(wx.EVT_LISTBOX_DCLICK, self._open)
-        self.open_button = button('Teljes szöveg' if topic else 'Téma megnyitása', self._open)
-        self.more = button('Korábbi hozzászólások' if topic else 'Régebbi témák', lambda e: self._load(True))
-        self.refresh = button('Frissítés', lambda e: self._load(False))
+        self.open_button = button('Teljes &szöveg' if topic else 'Téma &megnyitása', self._open)
+        self.more = button('&Korábbi hozzászólások' if topic else '&Régebbi témák', lambda e: self._load(True))
+        self.refresh = button('&Frissítés', lambda e: self._load(False))
         if topic:
+            add(wx.StaticText(panel, label='Kijelölt hozzászólás teljes szövege:'))
             self.detail = add(wx.TextCtrl(panel, style=wx.TE_READONLY | wx.TE_MULTILINE), 1)
             self.detail.SetName('Kijelölt hozzászólás teljes szövege')
         else:
@@ -86,11 +93,12 @@ class ForumDialog(RequestDialog):
         add(wx.StaticText(panel, label=label + ' (1–5000 karakter, az Agora tagjai olvashatják)'))
         self.body = add(wx.TextCtrl(panel, style=wx.TE_MULTILINE), 1)
         self.body.SetName(label)
-        self.send = button(('Válasz elküldése' if topic else 'Téma létrehozása') + ' (Ctrl+Enter)', self._send)
-        button('Bezárás', lambda e: self.Close())
+        self.send = button(('Válasz &elküldése' if topic else 'Téma &létrehozása') + ' (Ctrl+Enter)', self._send)
+        button('&Bezárás', lambda e: self.Close())
         panel.SetSizer(box)
         self.Bind(wx.EVT_CHAR_HOOK, self._key)
         self.Bind(wx.EVT_CLOSE, self._close)
+        self._menut_kap(self.items)
         self.items.SetFocus()
         self._load(False)
 
@@ -102,14 +110,24 @@ class ForumDialog(RequestDialog):
         event.Skip()
 
     def _key(self, event):
-        if event.GetKeyCode() == wx.WXK_ESCAPE:
-            self.Close()
-        elif event.GetKeyCode() == wx.WXK_RETURN and self.items.HasFocus():
-            self._open(event)
-        elif event.GetKeyCode() == wx.WXK_RETURN and event.ControlDown() and self.body.HasFocus():
+        if event.GetKeyCode() in ENTER and event.ControlDown() and self.body.HasFocus():
             self._send(event)
         else:
-            event.Skip()
+            super()._key(event)
+
+    def _enter(self, vezerlo):
+        self._open(None)
+        return True
+
+    def _masolando(self, lista):
+        i = self.items.GetSelection()
+        return self.rows[i]['body' if self.topic_id else 'title'] if i >= 0 else ''
+
+    def _menu_tetelek(self, lista):
+        van = self.items.GetSelection() >= 0
+        return [(self.open_button.GetLabelText(), lambda: self._open(None), van),
+                ('Másolás', lambda: masol(self, self._masolando(lista)), van),
+                (self.more.GetLabelText(), lambda: self._load(True), self.cursor)]
 
     def _clear_view(self):
         self.rows.clear()
@@ -120,10 +138,10 @@ class ForumDialog(RequestDialog):
             self.detail.ChangeValue('')
 
     def _controls(self):
-        self.open_button.Enable(not self.busy and bool(self.rows))
-        self.more.Enable(not self.busy and bool(self.cursor))
-        self.refresh.Enable(not self.busy)
-        self.send.Enable(not self.busy and self.can_write)
+        # Művelet közben is élnek: a foglaltságot kimondjuk, a fókusz nem vész el.
+        allit(self.open_button, self.rows, self.items)
+        allit(self.more, self.cursor, self.items)
+        allit(self.send, self.can_write, self.body)
 
     def _load(self, append, saved=None):
         cursor = self.cursor if append else None
@@ -135,8 +153,8 @@ class ForumDialog(RequestDialog):
             rows = {r['id']: r for r in self.rows} if append else {}
             rows.update((r['id'], r) for r in page)
             self.rows = list(rows.values())
-            self.items.Set([f"{r['nickname']} – {r['createdAt']} – " +
-                            (r['body'][:100].replace('\n', ' ') if self.topic_id else r['title'])
+            self.items.Set([(f"{r['nickname']}: " + ' '.join(r['body'][:200].split()) if self.topic_id else
+                             f"{r['title']} – {r['nickname']}") + f" – {ido(r['createdAt'])}"
                             for r in self.rows])
             if rows:
                 key = saved if saved in rows else selected
@@ -159,7 +177,7 @@ class ForumDialog(RequestDialog):
 
     def _open(self, event):
         i = self.items.GetSelection()
-        if self.busy or i < 0:
+        if i < 0:
             return
         if self.topic_id:
             self.detail.SetFocus()
@@ -183,7 +201,7 @@ class ForumDialog(RequestDialog):
             self.body.SetFocus()
             return
         if self.busy:
-            self._announce('A fórum foglalt. Új küldés nem indult.')
+            self._announce('Az előző művelet még tart, ez a küldés nem indult el. Próbáld újra.')
             return
         if not self.pending or self.pending[:2] != (title, body):
             self.pending = title, body, uuid.uuid4().hex

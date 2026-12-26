@@ -5,6 +5,7 @@ import uuid
 import wx
 
 from . import client
+from .kozos import Allapot, ENTER, allit, ido, masol, mond
 from .request_dialog import RequestDialog
 
 
@@ -56,6 +57,11 @@ def publish(cfg, token, key, title, body, request_id):
 
 
 class BlogDialog(RequestDialog):
+    SUGO = ('A saját, bárki által olvasható blogod.\n\n'
+            'Új bejegyzéshez írj címet és szöveget. A listában a már közzétett bejegyzéseid vannak.\n'
+            'Enter a listán: a bejegyzés szövege, Escape: vissza a listára.\n'
+            'A szövegmezőben Ctrl+Enter: közzététel, előtte mindig rákérdezünk.')
+
     def __init__(self, parent, cfg, get_token):
         super().__init__(parent, title='Super Agora – Saját blogom', size=(680, 690),
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
@@ -83,32 +89,48 @@ class BlogDialog(RequestDialog):
             ctrl.Bind(wx.EVT_BUTTON, handler)
             return ctrl
 
-        self.status = add(wx.StaticText(panel, label='Blog betöltése…'))
+        self.status = add(Allapot(panel, label='Blog betöltése…'))
         self.address = field('A blog megosztható címe', wx.TE_READONLY)
-        self.copy = button('Cím másolása', self._copy)
+        self.copy = button('Cím &másolása', self._copy)
+        add(wx.StaticText(panel, label='Nyilvános bejegyzéseim:'))
         self.items = add(wx.ListBox(panel, size=(-1, 90)), 1)
         self.items.SetName('Nyilvános bejegyzéseim')
         self.items.Bind(wx.EVT_LISTBOX, self._read)
         self.detail = field('Kijelölt bejegyzés', wx.TE_READONLY | wx.TE_MULTILINE)
-        self.withdraw = button('Kijelölt bejegyzés visszavonása…', self._withdraw)
-        self.more = button('Régebbi bejegyzések', lambda e: self._load(True))
-        self.refresh = button('Frissítés', lambda e: self._load())
+        self.withdraw = button('Kijelölt bejegyzés &visszavonása…', self._withdraw)
+        self.more = button('&Régebbi bejegyzések', lambda e: self._load(True))
+        self.refresh = button('&Frissítés', lambda e: self._load())
         self.subject = field('Új bejegyzés címe (1–120 karakter)')
         self.body = field('Bejegyzés szövege (1–10 000 karakter)', wx.TE_MULTILINE)
         add(wx.StaticText(panel, label=WARNING))
-        self.send = button('Nyilvános közzététel…', self._send)
-        button('Bezárás', lambda e: self.Close())
+        self.send = button('Nyilvános &közzététel…', self._send)
+        button('&Bezárás', lambda e: self.Close())
         panel.SetSizer(box)
         self.Bind(wx.EVT_CLOSE, self._close)
         self.Bind(wx.EVT_CHAR_HOOK, self._key)
+        self._menut_kap(self.items)
         self.subject.SetFocus()
         self._load()
 
     def _key(self, event):
-        if event.GetKeyCode() == wx.WXK_ESCAPE:
-            self.Close()
+        if event.GetKeyCode() in ENTER and event.ControlDown() and self.body.HasFocus():
+            self._send(event)
         else:
-            event.Skip()
+            super()._key(event)
+
+    def _enter(self, vezerlo):
+        self.detail.SetFocus()
+        return True
+
+    def _masolando(self, lista):
+        i = self.items.GetSelection()
+        return self.posts[i]['body'] if i >= 0 else ''
+
+    def _menu_tetelek(self, lista):
+        van = self.items.GetSelection() >= 0
+        return [('Bejegyzés szövege', self.detail.SetFocus, van),
+                ('Másolás', lambda: masol(self, self._masolando(lista)), van),
+                ('Visszavonás…', lambda: self._withdraw(None), van)]
 
     def _close(self, event):
         if self.subject.GetValue() or self.body.GetValue():
@@ -126,18 +148,17 @@ class BlogDialog(RequestDialog):
         self.detail.ChangeValue('')
 
     def _controls(self):
-        self.copy.Enable(bool(self.url))
-        self.more.Enable(not self.busy and bool(self.cursor))
-        self.send.Enable(not self.busy and self.can_publish and bool(self.url))
-        self.refresh.Enable(not self.busy)
-        self.withdraw.Enable(not self.busy and bool(self.posts))
+        allit(self.copy, self.url, self.items)
+        allit(self.more, self.cursor, self.items)
+        allit(self.send, self.can_publish and self.url, self.body)
+        allit(self.withdraw, self.posts, self.items)
 
     def _copy(self, event):
         if not self.url:
             return
         self.address.SelectAll()
         self.address.Copy()
-        self.address.SetFocus()
+        mond(self, 'A blog címe a vágólapra került.')
 
     def _read(self, event):
         i = self.items.GetSelection()
@@ -145,11 +166,14 @@ class BlogDialog(RequestDialog):
 
     def _withdraw(self, event):
         index = self.items.GetSelection()
-        if self.busy or not 0 <= index < len(self.posts):
+        if not 0 <= index < len(self.posts):
+            return
+        if self.busy:
+            self._announce('Művelet folyamatban. Próbáld újra egy pillanat múlva.')
             return
         post = self.posts[index]
         if wx.MessageBox(f"A visszavonás végleges. Visszavonod ezt a bejegyzést?\n"
-                         f"{post['title']} – {post['publishedAt']}", 'Végleges visszavonás',
+                         f"{post['title']} – {ido(post['publishedAt'])}", 'Végleges visszavonás',
                          wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self) != wx.YES:
             return
 
@@ -183,7 +207,7 @@ class BlogDialog(RequestDialog):
             rows = {p['id']: p for p in self.posts} if append else {}
             rows.update((p['id'], p) for p in page)
             self.posts = list(rows.values())
-            self.items.Set([p['title'] + ' – ' + p['publishedAt'] for p in self.posts])
+            self.items.Set([p['title'] + ' – ' + ido(p['publishedAt']) for p in self.posts])
             if rows:
                 key = saved or selected
                 self.items.SetSelection(list(rows).index(key) if key in rows else 0)
@@ -196,6 +220,7 @@ class BlogDialog(RequestDialog):
 
     def _send(self, event):
         if self.busy or not self.url or not self.can_publish:
+            self._announce('Most nem lehet közzétenni. A szöveg megmaradt; frissíts F5-tel, és próbáld újra.')
             return
         title, body = self.subject.GetValue(), self.body.GetValue()
         if not 1 <= len(title.strip()) <= 120 or not 1 <= len(body.strip()) <= 10000:

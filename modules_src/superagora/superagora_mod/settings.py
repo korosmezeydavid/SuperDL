@@ -1,7 +1,7 @@
 """Local non-secret Agora sound preferences."""
 from superdl import store
 
-DEFAULTS = {'message_sounds': False, 'notification_sounds': False}
+DEFAULTS = {'message_sounds': False, 'notification_sounds': False, 'read_messages': True}
 
 
 def load():

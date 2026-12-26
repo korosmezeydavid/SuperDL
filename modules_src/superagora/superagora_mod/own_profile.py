@@ -1,7 +1,8 @@
 """Accessible editor for the current user's optional Agora profile."""
-import threading
+import threading  # noqa: F401 – a tesztek ezen át helyettesítik a szálat
 import wx
 from . import client
+from .kozos import AgoraDialog, Allapot, allit
 
 
 OPTIONS = {
@@ -18,16 +19,20 @@ OPTIONS = {
 }
 
 
-class OwnProfileDialog(wx.Dialog):
+class OwnProfileDialog(AgoraDialog):
+    HIBA = 'A művelet nem sikerült. A módosítások megmaradtak; ellenőrizd a kapcsolatot.'
+    SUGO = ('A saját adatlapod. Minden mező önkéntes. Tabbal lépkedsz a mezők között, '
+            'a választókban nyíllal állítasz. A végén: Profil mentése, vagy Ctrl+S.')
+
     def __init__(self, parent, cfg, get_token):
         super().__init__(parent, title='Super Agora – profilom', size=(640, 680))
         self.cfg, self.get_token = cfg, get_token
-        self.busy, self.closed, self.loaded = False, False, False
+        self.loaded = False
         self.original = {}
         panel = wx.ScrolledWindow(self, style=wx.VSCROLL | wx.TAB_TRAVERSAL)
         panel.SetScrollRate(0, 12)
         box = wx.BoxSizer(wx.VERTICAL)
-        self.status = wx.StaticText(panel, label='Profil betöltése…')
+        self.status = Allapot(panel, label='Profil betöltése…')
         box.Add(self.status, 0, wx.ALL, 8)
         self.nickname = wx.StaticText(panel, label='Becenév: betöltés…')
         box.Add(self.nickname, 0, wx.ALL, 8)
@@ -51,47 +56,25 @@ class OwnProfileDialog(wx.Dialog):
             box.Add(choice, 0, wx.EXPAND | wx.ALL, 6)
         self.share = wx.CheckBox(panel, label='A bemutatkozásom és külső jellemzőim megosztása az Agora tagjaival')
         box.Add(self.share, 0, wx.ALL, 8)
-        self.save = wx.Button(panel, label='Profil mentése')
+        self.save = wx.Button(panel, label='Profil &mentése')
         self.save.Bind(wx.EVT_BUTTON, self._save)
         box.Add(self.save, 0, wx.ALL, 8)
-        close = wx.Button(panel, wx.ID_CLOSE, 'Bezárás')
+        close = wx.Button(panel, wx.ID_CLOSE, '&Bezárás')
         close.Bind(wx.EVT_BUTTON, lambda e: self.Close())
         box.Add(close, 0, wx.ALL, 8)
         panel.SetSizer(box)
         panel.FitInside()
         self.Bind(wx.EVT_CLOSE, self._close)
+        self.Bind(wx.EVT_CHAR_HOOK, self._key)
         self._enable(False)
         self._load()
 
     def _enable(self, enabled):
         for control in [self.about, self.height, self.share, self.save, *self.choices.values()]:
-            control.Enable(enabled)
+            allit(control, enabled)
 
-    def _run(self, action, done):
-        if self.busy or self.closed:
-            return
-        token = self.get_token()
-        if not token:
-            self.status.SetLabel('A belépés megszűnt. Lépj be újra.')
-            return
-        self.busy = True
-        self._enable(False)
-        def worker():
-            try:
-                result, error = action(token), False
-            except Exception:
-                result, error = None, True
-            def finish():
-                if self.closed:
-                    return
-                self.busy = False
-                if error:
-                    self.status.SetLabel('A művelet nem sikerült. A módosítások megmaradtak; ellenőrizd a kapcsolatot.')
-                else:
-                    done(result)
-                self._enable(self.loaded)
-            wx.CallAfter(finish)
-        threading.Thread(target=worker, daemon=True).start()
+    def _controls(self):
+        self._enable(self.loaded)
 
     def _load(self):
         def done(profile):
@@ -114,6 +97,16 @@ class OwnProfileDialog(wx.Dialog):
             wx.CallAfter(self.about.SetFocus)
         self._run(lambda token: client.own_profile(self.cfg, token), done)
 
+    def _key(self, event):
+        if event.GetKeyCode() == ord('S') and event.ControlDown():
+            self._save(None)
+        else:
+            super()._key(event)
+
+    def _frissit(self):
+        if not self.loaded:
+            self._load()
+
     def _current(self):
         height = self.height.GetSelection()
         result = {'about': self.about.GetValue() or None,
@@ -130,7 +123,8 @@ class OwnProfileDialog(wx.Dialog):
                 if value != (bool(self.original.get(key, False)) if key == 'shareProfile' else self.original.get(key))}
 
     def _save(self, event):
-        if not self.loaded or self.busy:
+        if not self.loaded:
+            self.status.SetLabel('A profil még nem töltődött be.')
             return
         changes = self._changes()
         if len(self.about.GetValue()) > 1000:
@@ -145,12 +139,11 @@ class OwnProfileDialog(wx.Dialog):
             for key, value in changes.items():
                 self.original[key] = value
             self.status.SetLabel('Profil mentve.')
-            wx.CallAfter(self.save.SetFocus)
         self._run(lambda token: client.save_own_profile(self.cfg, token, changes), done)
 
     def _close(self, event):
-        if self.busy:
-            self.status.SetLabel('Várd meg a folyamatban lévő műveletet.')
+        if self.busy and self.loaded:
+            self.status.SetLabel('A mentés még tart, várj egy pillanatot.')
             return
         if self.loaded and self._changes():
             if wx.MessageBox('Bezárod a profilt a nem mentett módosítások nélkül?', 'Nem mentett profil',

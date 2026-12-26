@@ -56,6 +56,8 @@ def http_json(url, data=None, headers=None):
 
 
 class CallbackServer(http.server.HTTPServer):
+    # Windowson a cím-újrahasznosítás két programot is ugyanarra a kapura engedne.
+    allow_reuse_address = False
     result = None
     done = None
 
@@ -78,9 +80,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         self.server.result = values
         self.send_response(200)
-        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        self.wfile.write(b"Signed-in step finished. You can close this tab.")
+        szoveg = ("A belépés nem sikerült. Térj vissza a Super Agora ablakába, és próbáld újra."
+                  if "error" in values else
+                  "Kész. Zárd be ezt a lapot, és térj vissza a Super Agora ablakába.")
+        self.wfile.write(("<!DOCTYPE html><html lang='hu'><head><meta charset='utf-8'>"
+                          "<title>Super Agora</title></head><body><h1>Super Agora</h1><p>"
+                          + szoveg + "</p></body></html>").encode("utf-8"))
         self.server.done.set()
 
 

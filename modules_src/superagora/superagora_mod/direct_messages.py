@@ -2,13 +2,20 @@
 import threading
 import wx
 from . import client
+from .kozos import AgoraDialog, Allapot, FOGLALT, SzovegAblak, allit, ido, masol, uj_uzenetek
 
 
-class DirectMessagesDialog(wx.Dialog):
+class DirectMessagesDialog(AgoraDialog):
+    SUGO = ('Privát beszélgetések.\n\n'
+            'Enter a beszélgetésen: megnyitás. Az új üzenetek maguktól megjönnek, és el is hangzanak.\n'
+            'Enter egy üzeneten: a teljes szöveg külön ablakban.\n'
+            'Az üzenetmezőben Enter: küldés, Shift+Enter: új sor.\n'
+            'Escape a beszélgetésből: vissza a beszélgetések listájára. Onnan Escape: bezárás.')
+    can_send = False
+
     def __init__(self, parent, cfg, get_token, play_sound, profile_id=None):
         super().__init__(parent, title='Super Agora – privát üzenetek', size=(760, 680))
         self.cfg, self.get_token, self.play_sound = cfg, get_token, play_sound
-        self.closed = self.busy = False
         self.notification_owner = None
         if type(self) is DirectMessagesDialog:
             owner = parent
@@ -30,7 +37,7 @@ class DirectMessagesDialog(wx.Dialog):
         panel = wx.ScrolledWindow(self, style=wx.VSCROLL | wx.TAB_TRAVERSAL)
         panel.SetScrollRate(0, 12)
         box = wx.BoxSizer(wx.VERTICAL)
-        self.status = wx.StaticText(panel, label='Beszélgetések betöltése…')
+        self.status = Allapot(panel, label='Beszélgetések betöltése…')
         box.Add(self.status, 0, wx.ALL, 5)
         self.list_label = wx.StaticText(panel, label='Beszélgetések:')
         box.Add(self.list_label, 0, wx.LEFT, 5)
@@ -40,10 +47,10 @@ class DirectMessagesDialog(wx.Dialog):
         self.list.Bind(wx.EVT_LISTBOX, lambda event: self._controls())
         box.Add(self.list, 1, wx.EXPAND | wx.ALL, 5)
         row = wx.BoxSizer(wx.HORIZONTAL)
-        self.open = wx.Button(panel, label='Beszélgetés megnyitása')
+        self.open = wx.Button(panel, label='&Megnyitás')
         self.open.Bind(wx.EVT_BUTTON, self._select_thread)
         row.Add(self.open, 0, wx.RIGHT, 5)
-        self.more = wx.Button(panel, label='További beszélgetések')
+        self.more = wx.Button(panel, label='&További beszélgetések')
         self.more.Bind(wx.EVT_BUTTON, lambda e: self._load_threads(True))
         row.Add(self.more)
         box.Add(row, 0, wx.ALL, 5)
@@ -52,31 +59,34 @@ class DirectMessagesDialog(wx.Dialog):
         self.history.SetName('Privát beszélgetés előzményei')
         self.history.Bind(wx.EVT_LISTBOX, self._select_message)
         box.Add(self.history, 1, wx.EXPAND | wx.ALL, 5)
-        self.profile = wx.Button(panel, label='Üzenet küldőjének adatlapja')
+        self.history.Bind(wx.EVT_LISTBOX_DCLICK, lambda e: self._teljes_uzenet())
+        self.profile = wx.Button(panel, label='Üzenet küldőjének &adatlapja')
         self.profile.Bind(wx.EVT_BUTTON, self._show_profile)
         box.Add(self.profile, 0, wx.ALL, 5)
         row2 = wx.BoxSizer(wx.HORIZONTAL)
-        self.older = wx.Button(panel, label='Régebbi üzenetek')
+        self.older = wx.Button(panel, label='&Régebbi üzenetek')
         self.older.Bind(wx.EVT_BUTTON, lambda e: self._load_history(True))
         row2.Add(self.older, 0, wx.RIGHT, 5)
-        self.read = wx.Button(panel, label='Betöltött üzenetek olvasottnak jelölése')
+        self.read = wx.Button(panel, label='Betöltött üzenetek &olvasottnak jelölése')
         self.read.Bind(wx.EVT_BUTTON, self._mark_read)
         row2.Add(self.read)
         box.Add(row2, 0, wx.ALL, 5)
-        box.Add(wx.StaticText(panel, label='Üzenet (Ctrl+Enter: küldés):'), 0, wx.LEFT, 5)
+        box.Add(wx.StaticText(panel, label='Üzenet (Enter: küldés, Shift+Enter: új sor):'), 0, wx.LEFT, 5)
         self.draft = wx.TextCtrl(panel, style=wx.TE_MULTILINE)
         self.draft.SetName('Privát üzenet szövege')
+        self.gyors_iro = self.draft
         box.Add(self.draft, 1, wx.EXPAND | wx.ALL, 5)
-        self.send = wx.Button(panel, label='Privát üzenet küldése')
+        self.send = wx.Button(panel, label='Üzenet &küldése')
         self.send.Bind(wx.EVT_BUTTON, self._send)
         box.Add(self.send, 0, wx.ALL, 5)
-        close = wx.Button(panel, wx.ID_CLOSE, 'Bezárás')
+        close = self.close_button = wx.Button(panel, wx.ID_CLOSE, '&Bezárás')
         close.Bind(wx.EVT_BUTTON, lambda e: self.Close())
         box.Add(close, 0, wx.ALL, 5)
         panel.SetSizer(box)
         panel.FitInside()
         self.Bind(wx.EVT_CLOSE, self._close)
         self.Bind(wx.EVT_CHAR_HOOK, self._key)
+        self._menut_kap(self.list, self.history)
         self.list.SetFocus()
         self._controls()
         if profile_id:
@@ -86,27 +96,66 @@ class DirectMessagesDialog(wx.Dialog):
 
     def _controls(self):
         active = self.thread_id is not None
-        available = not self.busy or self.quiet_busy
-        self.history.Enable(active and bool(self.messages))
-        self.profile.Enable(available and active and bool(self.messages))
-        self.draft.Enable(active and getattr(self, 'can_send', False))
-        self.open.Enable(available and self.list.GetSelection() != wx.NOT_FOUND)
-        self.more.Enable(available and not self.done)
-        self.older.Enable(available and active and not self.history_done)
-        self.read.Enable(available and active and bool(self.messages))
-        self.send.Enable(available and active and getattr(self, 'can_send', False))
+        ir = active and self.can_send
+        for vezerlo, be in ((self.history, active and self.messages), (self.profile, active and self.messages),
+                            (self.draft, ir), (self.open, self.list.GetSelection() != wx.NOT_FOUND),
+                            (self.more, not self.done), (self.older, active and not self.history_done),
+                            (self.read, active and self.messages), (self.send, ir)):
+            allit(vezerlo, be, self.list)
 
-    def _key(self, event):
-        if event.GetKeyCode() == wx.WXK_RETURN and event.ControlDown() and wx.Window.FindFocus() == self.draft:
-            self._send(None)
-        elif event.GetKeyCode() == wx.WXK_RETURN and wx.Window.FindFocus() == self.list:
+    def _enter(self, vezerlo):
+        if vezerlo == self.list:
             self._select_thread(None)
-        elif event.GetKeyCode() == wx.WXK_RETURN and wx.Window.FindFocus() == self.history:
-            self._show_profile(None)
         else:
-            event.Skip()
+            self._teljes_uzenet()
+        return True
+
+    def _vissza(self, vezerlo):
+        # Beszélgetésből előbb a beszélgetések listájára, csak onnan zár.
+        if self.thread_id and vezerlo is not None and vezerlo != self.list:
+            self.list.SetFocus()
+            return True
+        return False
+
+    def _frissit(self):
+        self._load_threads(False)
+
+    def _kijelolt_uzenet(self):
+        display = list(reversed(self.messages))
+        index = self.history.GetSelection()
+        return display[index] if 0 <= index < len(display) else None
+
+    def _teljes_uzenet(self):
+        message = self._kijelolt_uzenet()
+        if message is None:
+            self.status.SetLabel('Válassz ki egy üzenetet.')
+            return
+        with SzovegAblak(self, f"{message['nickname']} – {ido(message['sentAt'])}", message['body']) as ablak:
+            ablak.ShowModal()
+        self.history.SetFocus()
+
+    def _masolando(self, lista):
+        message = self._kijelolt_uzenet() if lista == self.history else None
+        return message['body'] if message else lista.GetStringSelection()
+
+    def _menu_tetelek(self, lista):
+        if lista == self.list:
+            return [(self.open.GetLabelText(), lambda: self._select_thread(None), self.open.IsThisEnabled())]
+        message = self._kijelolt_uzenet()
+        return [('Teljes szöveg megnyitása', self._teljes_uzenet, message),
+                ('Üzenet másolása', lambda: masol(self, self._masolando(self.history)), message),
+                ('Küldő adatlapja', lambda: self._show_profile(None), message and not message.get('mine')),
+                ('Régebbi üzenetek betöltése', lambda: self._load_history(True), not self.history_done)]
+
+    def _piszkozat_van(self):
+        return bool(self.draft.GetValue().strip()) or any(
+            szoveg.strip() for kulcs, szoveg in self.drafts.items() if kulcs != self.thread_id)
 
     def _close(self, event):
+        if self.IsShown() and self._piszkozat_van() and wx.MessageBox(
+                'Van el nem küldött üzeneted, bezáráskor elvész. Bezárod az ablakot?',
+                self.GetTitle(), wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self) != wx.YES:
+            return
         self.closed = True
         self.timer.Stop()
         if self.notification_owner is not None:
@@ -114,38 +163,39 @@ class DirectMessagesDialog(wx.Dialog):
             self.notification_owner = None
         self.EndModal(wx.ID_CLOSE)
 
-    def _announce(self, message):
-        self.status.SetLabel(message)
-        wx.Accessible.NotifyEvent(wx.ACC_EVENT_OBJECT_NAMECHANGE, self.status, wx.OBJID_CLIENT, 0)
-
     def _poll_failed(self, message):
         if self.poll_warning != message:
             self._announce(message)
         self.poll_warning = message
 
     def _run(self, action, done, quiet=False):
-        if self.busy or self.closed:
-            if self.busy and not quiet:
-                self.status.SetLabel('Frissítés folyamatban. Próbáld újra egy pillanat múlva.')
+        """A háttérfrissítés soha nem áll a felhasználó útjába: ha közben küld
+        vagy megnyit valamit, az azonnal indul, a frissítés eredményét eldobjuk."""
+        if self.closed:
+            return
+        if self.busy or (quiet and self.quiet_busy):
+            if not quiet:
+                self.status.SetLabel(FOGLALT)
             return
         token = self.get_token()
         if not token:
+            if not quiet:
+                self.poll_warning = None
             self._poll_failed('A belépésre várok. Ha a kapcsolat nem áll helyre, lépj be újra.')
             self.timer.StartOnce(5000)
             return
-        self.busy = True
-        self.quiet_busy = quiet
-        self._controls()
+        self._sorszam += 1
+        sorszam = self._sorszam
+        self.busy, self.quiet_busy = not quiet, quiet
         def worker():
             try:
                 result, error = action(token), None
             except Exception:
                 result, error = None, 'A művelet nem sikerült. Ellenőrizd a kapcsolatot; a piszkozat megmaradt.'
             def finish():
-                if self.closed:
+                if self.closed or sorszam != self._sorszam:
                     return
-                self.busy = False
-                self.quiet_busy = False
+                self.busy = self.quiet_busy = False
                 if error:
                     if quiet:
                         self._poll_failed('A frissítés nem sikerült. Újrapróbálom. A piszkozat megmaradt.')
@@ -164,7 +214,8 @@ class DirectMessagesDialog(wx.Dialog):
         cursor = self.cursor if append else None
         def done(page):
             self._update_inbox(page, append)
-            self.status.SetLabel(f'{len(self.threads)} beszélgetés.')
+            self.status.SetLabel(f'{len(self.threads)} beszélgetés.' if self.threads else
+                'Még nincs beszélgetésed. Az Ismerősök ablakban Enterrel indíthatsz egyet.')
         self._run(lambda token: client.dm_list(self.cfg, token, cursor), done)
 
     def _update_inbox(self, page, append=False):
@@ -194,7 +245,7 @@ class DirectMessagesDialog(wx.Dialog):
 
     def _select_thread(self, event):
         if self.busy:
-            self.status.SetLabel('Frissítés folyamatban. Próbáld újra egy pillanat múlva.')
+            self.status.SetLabel(FOGLALT)
             return
         index = self.list.GetSelection()
         if not 0 <= index < len(self.threads):
@@ -213,7 +264,7 @@ class DirectMessagesDialog(wx.Dialog):
         self._selected_id = None
         self.can_send = False
         self.history.Clear()
-        self.status.SetLabel('A beszélgetés üzeneteinek betöltése folyamatban.')
+        self.status.SetLabel('Üzenetek betöltése…')
         self._load_history(False)
 
     def _load_history(self, older=False, quiet=False):
@@ -230,8 +281,8 @@ class DirectMessagesDialog(wx.Dialog):
             self.other_profile_id = info.get('profileId')
             incoming = page['page']
             old_ids = {m['id'] for m in self.messages}
-            if quiet and self.history_initialized and any(not m['mine'] and m['id'] not in old_ids for m in incoming):
-                self.play_sound(True)
+            if self.history_initialized and not older:
+                self._jelez_ujakat(incoming)
             if older:
                 self.messages.extend(m for m in incoming if m['id'] not in old_ids)
                 self.history_cursor, self.history_done = page['continueCursor'], page['isDone']
@@ -254,7 +305,10 @@ class DirectMessagesDialog(wx.Dialog):
             self.can_send = bool(info.get('canSend'))
             self.history_initialized = True
             if not quiet:
-                self.status.SetLabel('Beszélgetés: ' + str(info.get('nickname', '')) + ('' if self.messages else '. Még nincs üzenet.') + ('' if self.can_send else '. Jelenleg nem lehet írni.'))
+                if older:
+                    self.status.SetLabel(f'{len(self.messages)} üzenet betöltve.')
+                elif first_open:
+                    self.status.SetLabel('Beszélgetés: ' + str(info.get('nickname', '')) + ('' if self.messages else '. Még nincs üzenet.') + ('' if self.can_send else '. Jelenleg nem lehet írni.'))
                 if first_open and not older:
                     self._controls()
                     (self.history if self.messages else self.draft if self.can_send else self.list).SetFocus()
@@ -269,7 +323,7 @@ class DirectMessagesDialog(wx.Dialog):
 
     def _show_profile(self, event):
         if self.busy:
-            self.status.SetLabel('Frissítés folyamatban. Próbáld újra egy pillanat múlva.')
+            self.status.SetLabel(FOGLALT)
             return
         display = list(reversed(self.messages))
         index = self.history.GetSelection()
@@ -294,7 +348,7 @@ class DirectMessagesDialog(wx.Dialog):
     @staticmethod
     def _message_label(message):
         body = ' '.join(message['body'].splitlines())
-        return f"{message['nickname']}{' (Te)' if message['mine'] else ''} – {message['sentAt']}: {body}"
+        return f"{message['nickname']}{' (Te)' if message['mine'] else ''}: {body} – {ido(message['sentAt'])}"
 
     def _mark_read(self, event):
         incoming = [m['sentAt'] for m in self.messages if not m['mine']]
@@ -309,7 +363,10 @@ class DirectMessagesDialog(wx.Dialog):
         if self.busy:
             self._announce('Az üzenet nem ment el. Művelet folyamatban, próbáld újra később.')
             return False
-        return bool(self.thread_id and self.can_send)
+        if not (self.thread_id and self.can_send):
+            self._announce('Itt most nem lehet írni.')
+            return False
+        return True
 
     def _send(self, event):
         if not self._ready_to_send():
@@ -327,7 +384,7 @@ class DirectMessagesDialog(wx.Dialog):
         self._run(lambda token: client.dm_send(self.cfg, token, thread_id, text), done)
 
     def _timer(self, event):
-        if self.busy:
+        if self.busy or self.quiet_busy:
             self.timer.StartOnce(5000)
             return
         thread_id = self.thread_id
@@ -354,6 +411,14 @@ class DirectMessagesDialog(wx.Dialog):
                 self._apply_polled_history(*history)
         self._run(action, done, True)
 
+    def _jelez_ujakat(self, incoming):
+        """Hang és felolvasás a most érkezett, idegen üzenetekről."""
+        ismert = {m['id'] for m in self.messages}
+        ujak = [m for m in reversed(incoming) if not m['mine'] and m['id'] not in ismert]
+        if ujak:
+            self.play_sound(True)
+            uj_uzenetek(self, ujak)
+
     def _merge_latest(self, page):
         # Newest first. Replace the covered range, keeping only older loaded pages.
         incoming = page['page']
@@ -371,9 +436,8 @@ class DirectMessagesDialog(wx.Dialog):
 
     def _apply_polled_history(self, info, page):
         incoming = page['page']
-        old_ids = {m['id'] for m in self.messages}
-        if self.history_initialized and any(not m['mine'] and m['id'] not in old_ids for m in incoming):
-            self.play_sound(True)
+        if self.history_initialized:
+            self._jelez_ujakat(incoming)
         combined = self._merge_latest(page)
         if combined != self.messages:
             focus = wx.Window.FindFocus()

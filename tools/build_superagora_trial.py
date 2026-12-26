@@ -56,6 +56,8 @@ def main():
         loader = ModuleLoader(lambda m: CoreContext(m.id, host=host))
         if loader.load_dir(modules / manifest.id) is None:
             raise RuntimeError(loader.errors[manifest.id])
+        from superdl import store as _store
+        _store.CONFIG_DIR = root      # a valódi mentett belépéshez a próba nem nyúlhat
         window = host._openers['superagora_module']()
         from superagora_mod import auth
         assert auth.jwt.__name__.startswith('superagora_mod._vendor.')
