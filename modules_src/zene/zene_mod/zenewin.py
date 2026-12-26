@@ -78,6 +78,11 @@ LEJÁTSZÁS
   Ctrl+H ............. hangkimenet (fejhallgató, hangszóró) kiválasztása
   Ctrl+Shift+H ....... hangszín (basszus, magas, beszéd, meleg…)
 
+HEADSET ÉS MÉDIABILLENTYŰK
+A bluetooth fejhallgató vagy hangszóró saját gombjai is működnek: lejátszás,
+szünet, következő és előző szám, akkor is, ha közben más ablakban vagy.
+Bekapcsolt keverésnél a következő gomb is keverve lép.
+
 KÖVETKEZŐ SZÁMOK
   Ctrl+L ............. a zenemappa böngészése lejátszásváltás nélkül
   Ctrl+Shift+L ....... egy névvel mentett válogatás megnyitása
@@ -315,6 +320,10 @@ class ZeneFrame(wx.Frame):
         self._build()
         self.Bind(wx.EVT_CLOSE, self._on_close)
         self.Bind(wx.EVT_CHAR_HOOK, self._on_key)
+
+        from .mediagombok import MediaGombok
+        self._media = MediaGombok(
+            self.GetHandle(), lambda g: wx.CallAfter(self._media_gomb, g))
 
         self._ora = wx.Timer(self)
         self.Bind(wx.EVT_TIMER, self._on_ora, self._ora)
@@ -1001,6 +1010,7 @@ class ZeneFrame(wx.Frame):
             m.attunes_ra(szam.ut, h)
         else:
             m.jatszik(szam.ut, h)
+        self._media.allapot(True, szam.felirat())
         self._allapot(elo + self._sor(szam))
 
     def _lep(self, irany):
@@ -1178,6 +1188,43 @@ class ZeneFrame(wx.Frame):
             return
         self._allapot("Szünet." if self._lejatszo.szunet_valt()
                       else "Folytatás.")
+        self._media_frissit()
+
+    # ---- headset és médiabillentyűk --------------------------------------
+
+    def _tenyleg_szol(self) -> bool:
+        return (self._lejatszo is not None and self._lejatszo.szol()
+                and not self._lejatszo.szunetel())
+
+    def _media_frissit(self):
+        self._media.allapot(self._tenyleg_szol(),
+                            self._szolo_szam.felirat()
+                            if self._szolo_szam is not None else "")
+
+    def _media_gomb(self, gomb):
+        """Gombnyomás a headseten. Akkor is jön, ha más ablak van elöl."""
+        if self._closing:
+            return
+        szol = self._tenyleg_szol()
+        if gomb in ("szunet", "stop"):
+            if szol:
+                self._szunet()
+        elif gomb == "lejatszas":
+            if not szol:
+                self._szunet()
+                if self._lejatszo is None and self._szamok:
+                    self._indit(0)       # még semmi nem volt kijelölve
+        elif self._sor_szerkesztes:
+            return                       # válogatás közben nem váltunk számot
+        elif gomb == "kovetkezo":
+            if self._sorban:
+                self._sor_leptet()
+            elif self._keveres and self._mentett_lista is None:
+                self._indit(self._kovetkezo_index())
+            else:
+                self._lep(1)
+        elif gomb == "elozo":
+            self._lep(-1)
 
     def _teker(self, delta):
         if self._lejatszo is None or not self._lejatszo.szol():
@@ -1400,7 +1447,10 @@ class ZeneFrame(wx.Frame):
         (4.6.7 tanulsága: időzítő-visszahívásból indított ablak vagy értesítés
         összeomlást okozott. Itt semmi ilyen nincs.)
         """
-        if self._closing or not self._alvas_vege:
+        if self._closing:
+            return
+        self._media_frissit()
+        if not self._alvas_vege:
             return
         hatra = self._alvas_vege - time.time()
         if hatra <= 0:
@@ -1433,6 +1483,7 @@ class ZeneFrame(wx.Frame):
 
     def _on_close(self, e):
         self._closing = True
+        self._media.bezar()
         self._megall.set()
         try:
             self._ora.Stop()
