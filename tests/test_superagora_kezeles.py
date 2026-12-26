@@ -349,3 +349,92 @@ def test_helyi_menu_a_kijelolt_uzenet_muveleteivel(app):
         d.closed = True
         d.timer.Stop()
         d.Destroy()
+
+
+def azonnal():
+    return patch('threading.Thread', Azonnal), patch.object(wx, 'CallAfter', lambda f, *a: f(*a))
+
+
+def test_szoba_letrehozasa_vegig_es_utana_az_uj_szoban_allunk(app):
+    """Az 1.0.0-ban az űrlap a megjelenése előtt elszállt: senki nem tudott szobát létrehozni."""
+    szobak, valasz = [], []
+
+    def http(url, body, headers):
+        import json
+        keres = json.loads(body)
+        nev, a = keres['path'], keres['args']
+        if nev.endswith('createOwnRoom'):
+            assert url.endswith('/api/mutation')
+            assert a == {'title': 'Kocsma', 'description': 'Esti duma', 'visibility': 'private'}
+            if valasz:
+                return 560, {'status': 'error', 'errorMessage': 'titkos', 'errorData': {'code': valasz.pop()}}
+            szobak.append({'key': 'k1', 'title': 'Kocsma', 'description': 'Esti duma',
+                           'visibility': 'private', 'isOwner': True, 'ownerNickname': 'Én'})
+            return 200, {'status': 'success', 'value': {'roomKey': 'k1'}}
+        ertek = {'agora/rooms:listRooms': [{'key': 'legacy', 'title': 'Közösségi szoba'}],
+                 'agora/userRooms:myRooms': list(szobak),
+                 'agora/userRooms:listPublicRooms': {'page': [], 'isDone': True, 'continueCursor': None}}[nev]
+        return 200, {'status': 'success', 'value': ertek}
+
+    kitoltve = []
+
+    def modal(urlap):
+        kitoltve.append((urlap.name.GetValue(), urlap.description.GetValue(), urlap.visibility.GetSelection()))
+        urlap.name.ChangeValue('Kocsma')
+        urlap.description.ChangeValue('Esti duma')
+        urlap.visibility.SetSelection(1)
+        return wx.ID_OK
+    szal, utana = azonnal()
+    with szal, utana, patch.object(client, 'http_json', http), patch.object(CreateRoomDialog, 'ShowModal', modal):
+        d = RoomsDialog(None, {'convex_url': 'https://x.invalid'}, lambda: 't', Mock())
+        try:
+            for kod, szoveg in (('CONFLICT', 'már létezik'), ('QUOTA_EXCEEDED', 'legfeljebb 5')):
+                valasz.append(kod)
+                d._create_room(None)
+                assert szoveg in d.status.GetLabel() and 'titkos' not in d.status.GetLabel()
+                assert len(d.threads) == 1
+            d._create_room(None)
+            assert kitoltve == [('', '', 0), ('Kocsma', 'Esti duma', 1), ('Kocsma', 'Esti duma', 1)]
+            assert d.threads[d.list.GetSelection()]['threadId'] == 'k1'
+            assert d.uj_szoba_piszkozat is None
+        finally:
+            d.closed = True
+            d.timer.Stop()
+            d.Destroy()
+
+
+def test_ismeretlen_szerverkod_nem_jut_a_felhasznalohoz():
+    with patch.object(client, 'http_json', return_value=(560, {'status': 'error', 'errorData': {'code': 'BELSO_TITOK'}})):
+        with pytest.raises(client.AgoraError) as hiba:
+            client.create_room({'convex_url': 'https://x.invalid'}, 't', 'Kocsma', '', False)
+    assert hiba.value.indok is None and 'BELSO' not in str(hiba.value)
+
+
+def test_megnyitott_beszelgetes_magatol_olvasott(app):
+    uzenet = dict(id='1', nickname='Géza', body='Szia', mine=False, sentAt='2026-12-26T10:00:00Z')
+    oldal = lambda sorok: {'page': sorok, 'isDone': True, 'continueCursor': None}
+    szal, utana = azonnal()
+    with szal, utana, patch.object(client, 'dm_list', return_value=oldal([{'threadId': 't', 'nickname': 'Géza', 'unread': True}])), \
+            patch.object(client, 'dm_info', return_value={'canSend': True, 'nickname': 'Géza'}), \
+            patch.object(client, 'dm_history', return_value=oldal([uzenet])) as elozmeny, \
+            patch.object(client, 'dm_mark_read') as jel:
+        d = DirectMessagesDialog(None, {}, lambda: 'x', Mock())
+        try:
+            assert 'olvasatlan' in d.list.GetString(0)
+            jel.assert_not_called()
+            d._select_thread(None)
+            jel.assert_called_once_with({}, 'x', 't', '2026-12-26T10:00:00Z')
+            assert d.list.GetString(0) == 'Géza'
+            uj = dict(uzenet, id='2', sentAt='2026-12-26T11:00:00Z')
+            elozmeny.return_value = oldal([uj, uzenet])
+            with patch('modules_src.superagora.superagora_mod.direct_messages.aktiv', return_value=False):
+                d._timer(None)
+            assert jel.call_count == 1            # nem vagy az ablaknál: olvasatlan marad
+            with patch('modules_src.superagora.superagora_mod.direct_messages.aktiv', return_value=True):
+                d._timer(None)
+                d._timer(None)
+            assert jel.call_count == 2 and jel.call_args.args[3] == '2026-12-26T11:00:00Z'
+        finally:
+            d.closed = True
+            d.timer.Stop()
+            d.Destroy()

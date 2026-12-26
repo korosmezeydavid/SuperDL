@@ -236,15 +236,15 @@ class AgoraDialog(wx.Dialog):
         def worker():
             try:
                 result, error = action(token), False
-            except Exception:
-                result, error = None, True
+            except Exception as exc:
+                result, error = None, getattr(exc, 'indok', None) or self.HIBA
 
             def finish():
                 if self.closed or sorszam != self._sorszam:
                     return
                 self.busy = False
                 if error:
-                    self.status.SetLabel(self.HIBA)
+                    self.status.SetLabel(error)
                 else:
                     done(result)
                 self._controls()

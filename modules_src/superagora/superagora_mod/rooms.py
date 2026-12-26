@@ -230,6 +230,9 @@ class RoomsDialog(DirectMessagesDialog):
             'Az üzenetmezőben Enter: küldés, Shift+Enter: új sor.\n'
             'Escape a szobából: vissza a szobák listájára. Onnan Escape: bezárás.')
 
+    uj_szoba_piszkozat = None
+    most_letrejott = None
+
     def __init__(self, parent, cfg, get_token, play_sound):
         super().__init__(parent, cfg, get_token, play_sound)
         self.room_edit_drafts = {}
@@ -318,6 +321,11 @@ class RoomsDialog(DirectMessagesDialog):
             self.status.SetLabel(FOGLALT)
             return
         dialog = CreateRoomDialog(self)
+        if self.uj_szoba_piszkozat:       # az elutasított vagy elakadt kísérlet adatai
+            nev, leiras, rejtett = self.uj_szoba_piszkozat
+            dialog.name.ChangeValue(nev)
+            dialog.description.ChangeValue(leiras)
+            dialog.visibility.SetSelection(1 if rejtett else 0)
         accepted = dialog.ShowModal() == wx.ID_OK
         values = dialog.values() if accepted else None
         dialog.Destroy()
@@ -327,8 +335,12 @@ class RoomsDialog(DirectMessagesDialog):
         if not 2 <= len(title.strip()) <= 60 or len(description) > 300:
             self.status.SetLabel('A név 2–60, a leírás legfeljebb 300 karakter lehet.')
             return
+        self.uj_szoba_piszkozat = values
+        self.status.SetLabel('Szoba létrehozása…')
         def done(result):
-            self.status.SetLabel('A szoba létrejött. A lista frissül.')
+            self.uj_szoba_piszkozat = None
+            self.most_letrejott = title.strip()
+            self.status.SetLabel('A szoba létrejött: ' + title.strip() + '. Enterrel lépsz be.')
             wx.CallAfter(self._load_threads, False)
         self._run(lambda token: client.create_room(self.cfg, token, title, description, private), done)
 
@@ -351,11 +363,14 @@ class RoomsDialog(DirectMessagesDialog):
             return
         index = self.list.GetSelection()
         if not 0 <= index < len(self.threads):
-            self.status.SetLabel('Válaszd ki a saját privát szobádat.')
+            self.status.SetLabel('Válassz ki egy saját szobát.')
             return
         room = self.threads[index]
-        if not room.get('isOwner') or room.get('visibility') != 'private':
-            self.status.SetLabel('Válassz ki egy saját privát szobát.')
+        if not room.get('isOwner'):
+            self.status.SetLabel('Válassz ki egy saját szobát.')
+            return
+        if mode != 'members' and room.get('visibility') != 'private':
+            self.status.SetLabel('Meghívni csak saját privát szobába lehet. A nyilvánosba bárki beléphet.')
             return
         dialog = RoomPeopleDialog(self, self.cfg, self.get_token, room['threadId'], mode)
         dialog.ShowModal()
@@ -419,7 +434,15 @@ class RoomsDialog(DirectMessagesDialog):
                 index = next((i for i, item in enumerate(self.threads) if item['threadId'] == selected), -1)
                 if index >= 0:
                     self.list.SetSelection(index)
-            self.status.SetLabel(f'{len(self.threads)} elérhető szoba.')
+            uj, self.most_letrejott = self.most_letrejott, None
+            index = next((i for i, item in enumerate(self.threads)
+                          if uj and item.get('isOwner') and item['nickname'] == uj), -1)
+            if index >= 0:                # az új szobán állj, onnan egy Enter a belépés
+                self.list.SetSelection(index)
+                self.list.SetFocus()
+                self.status.csendben(f'{len(self.threads)} elérhető szoba.')
+            else:
+                self.status.SetLabel(f'{len(self.threads)} elérhető szoba.')
         self._run(action, done)
 
     def _load_history(self, older=False, quiet=False):

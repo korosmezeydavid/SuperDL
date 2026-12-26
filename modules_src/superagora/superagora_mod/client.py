@@ -4,7 +4,33 @@ from .auth import http_json
 
 
 class AgoraError(Exception):
-    pass
+    indok = None      # a szerver kóddal jelzett, kimondható oka
+
+
+# Csak az ismert kódokat fordítjuk le; a szerver nyers szövegét soha nem írjuk ki.
+INDOKOK = {
+    'UNAUTHENTICATED': 'A belépésed lejárt. Lépj be újra.',
+    'FORBIDDEN': 'Ehhez nincs jogosultságod, vagy ez a rész most ki van kapcsolva.',
+    'RATE_LIMITED': 'Túl gyorsan egymás után. Várj egy kicsit, és próbáld újra.',
+    'QUOTA_EXCEEDED': 'Elérted a megengedett számot.',
+    'UNAVAILABLE': 'Ez most nem elérhető.',
+    'UNKNOWN_ROOM': 'Ez a szoba már nem elérhető.',
+    'OWNER_CANNOT_LEAVE': 'A szoba tulajdonosa nem léphet ki a saját szobájából.',
+    'CANNOT_MESSAGE': 'Ennek a tagnak most nem írhatsz.',
+}
+SZOBA_INDOKOK = {
+    'QUOTA_EXCEEDED': 'Elérted a korlátot. Saját szobából legfeljebb 5 lehet, és a tagok meg a meghívók száma is véges.',
+    'CONFLICT': 'Ilyen nevű szoba már létezik. Adj meg másik nevet.',
+    'BAD_REQUEST': 'Érvénytelen név vagy leírás.',
+}
+
+
+def indok(path, payload):
+    adat = payload.get('errorData') if isinstance(payload, dict) else None
+    kod = adat.get('code') if isinstance(adat, dict) else None
+    if not isinstance(kod, str):
+        return None
+    return (SZOBA_INDOKOK.get(kod) if path.startswith('agora/userRooms:') else None) or INDOKOK.get(kod)
 
 
 class AgoraAtmeneti(AgoraError):
@@ -20,6 +46,11 @@ def call(cfg, token, path, args=None, mutation=False):
         raise AgoraAtmeneti('A szerver most nem elérhető. Küldést ne ismételj automatikusan.')
     if status != 200 or not isinstance(payload, dict) or payload.get('status') != 'success':
         # Never render raw server errors, request URLs or tokens.
+        ok = indok(path, payload)
+        if ok:
+            hiba = AgoraError(ok)
+            hiba.indok = ok
+            raise hiba
         raise AgoraError('A kérés nem sikerült. Lejárt belépés, hiányzó profil vagy hálózati hiba is lehet. Küldést ne ismételj automatikusan.')
     return payload.get('value')
 

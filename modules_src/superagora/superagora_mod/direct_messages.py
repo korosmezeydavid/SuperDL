@@ -2,7 +2,7 @@
 import threading
 import wx
 from . import client
-from .kozos import AgoraDialog, Allapot, FOGLALT, SzovegAblak, allit, ido, masol, uj_uzenetek
+from .kozos import AgoraDialog, Allapot, FOGLALT, SzovegAblak, aktiv, allit, ido, masol, uj_uzenetek
 
 
 class DirectMessagesDialog(AgoraDialog):
@@ -26,6 +26,7 @@ class DirectMessagesDialog(AgoraDialog):
                 owner.active_dm_dialogs += 1
         self.quiet_busy = False
         self.poll_warning = None
+        self.olvasva = {}
         self.threads, self.messages, self.drafts = [], [], {}
         self.inbox_initialized = False
         self.history_initialized = False
@@ -88,6 +89,7 @@ class DirectMessagesDialog(AgoraDialog):
         self.Bind(wx.EVT_CHAR_HOOK, self._key)
         self._menut_kap(self.list, self.history)
         self.list.SetFocus()
+        self.read.Hide()        # a megnyitott beszélgetés magától olvasott lesz
         self._controls()
         if profile_id:
             self._run(lambda token: client.dm_open(cfg, token, profile_id), self._opened)
@@ -190,8 +192,9 @@ class DirectMessagesDialog(AgoraDialog):
         def worker():
             try:
                 result, error = action(token), None
-            except Exception:
-                result, error = None, 'A művelet nem sikerült. Ellenőrizd a kapcsolatot; a piszkozat megmaradt.'
+            except Exception as exc:
+                result, error = None, (getattr(exc, 'indok', None) or
+                                       'A művelet nem sikerült. Ellenőrizd a kapcsolatot; a piszkozat megmaradt.')
             def finish():
                 if self.closed or sorszam != self._sorszam:
                     return
@@ -272,7 +275,10 @@ class DirectMessagesDialog(AgoraDialog):
             return
         thread_id, cursor = self.thread_id, self.history_cursor if older else None
         def action(token):
-            return client.dm_info(self.cfg, token, thread_id), client.dm_history(self.cfg, token, thread_id, cursor)
+            info, page = client.dm_info(self.cfg, token, thread_id), client.dm_history(self.cfg, token, thread_id, cursor)
+            if not older:
+                self._olvasottra(token, thread_id, page)
+            return info, page
         def done(result):
             info, page = result
             if thread_id != self.thread_id:
@@ -304,6 +310,7 @@ class DirectMessagesDialog(AgoraDialog):
                 focus.SetFocus()
             self.can_send = bool(info.get('canSend'))
             self.history_initialized = True
+            self._olvasott_a_listaban(thread_id)
             if not quiet:
                 if older:
                     self.status.SetLabel(f'{len(self.messages)} üzenet betöltve.')
@@ -388,11 +395,13 @@ class DirectMessagesDialog(AgoraDialog):
             self.timer.StartOnce(5000)
             return
         thread_id = self.thread_id
+        latja = aktiv(self, csak_sajat=True)     # amit távollétedben kapsz, az olvasatlan marad
         def action(token):
-            inbox = client.dm_list(self.cfg, token)
             history = (client.dm_info(self.cfg, token, thread_id),
                        client.dm_history(self.cfg, token, thread_id)) if thread_id else None
-            return inbox, history
+            if history and latja:
+                self._olvasottra(token, thread_id, history[1])
+            return client.dm_list(self.cfg, token), history
         def done(result):
             inbox, history = result
             previous = {item.get('threadId'): item for item in self.threads}
@@ -410,6 +419,25 @@ class DirectMessagesDialog(AgoraDialog):
             if history and thread_id == self.thread_id:
                 self._apply_polled_history(*history)
         self._run(action, done, True)
+
+    def _olvasottra(self, token, thread_id, page):
+        """Háttérszálon: a látott bejövő üzenetekig olvasottnak jelöl. Ha nem sikerül,
+        a beszélgetés attól még megnyílik, és a következő frissítés újra megpróbálja."""
+        meddig = max((m['sentAt'] for m in page['page'] if not m['mine']), default='')
+        if meddig > self.olvasva.get(thread_id, ''):
+            try:
+                client.dm_mark_read(self.cfg, token, thread_id, meddig)
+                self.olvasva[thread_id] = meddig
+            except Exception:
+                pass
+
+    def _olvasott_a_listaban(self, thread_id):
+        for i, item in enumerate(self.threads):
+            if item.get('threadId') == thread_id and item.get('unread') and thread_id in self.olvasva:
+                self.threads[i] = {**item, 'unread': False}
+                kijelolt = self.list.GetSelection()
+                self.list.SetString(i, str(item.get('nickname', '')))
+                self.list.SetSelection(kijelolt)
 
     def _jelez_ujakat(self, incoming):
         """Hang és felolvasás a most érkezett, idegen üzenetekről."""
