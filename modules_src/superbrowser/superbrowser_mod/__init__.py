@@ -22,7 +22,8 @@ def launch_normal(opener):
         if not script.is_file():
             raise FileNotFoundError(script)
         subprocess.Popen([str(runtime), '-E', '-P', str(script), '--diagnose'],
-                         cwd=str(script.parent), env=env)
+                         cwd=str(script.parent), env=env,
+                         creationflags=subprocess.CREATE_NO_WINDOW)
     except OSError as exc:
         wx.MessageBox(f'A megszokott böngészőprofil nem indítható. Másik profilra nem váltottunk. {exc}',
                       'Super Browser', wx.OK | wx.ICON_ERROR)
@@ -47,6 +48,10 @@ def register(core):
 
 def unregister(core):
     global _item, _window
+    from .window import OPEN_WINDOWS
+    for frame in list(OPEN_WINDOWS):
+        if frame:
+            frame.Close()
     if _window:
         _window.Close()
     _window = None

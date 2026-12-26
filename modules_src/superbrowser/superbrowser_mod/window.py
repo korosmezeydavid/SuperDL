@@ -1,6 +1,7 @@
 """Native Windows preview for keyboard-first browsing."""
 import ctypes
 import html
+import http.cookiejar
 import json
 import os
 import math
@@ -181,6 +182,32 @@ def download_extension(url):
     except ValueError:
         return ''
     return suffix if suffix in DOWNLOAD_EXTENSIONS else ''
+
+
+VIEWABLE_EXTENSIONS = {'pdf', 'txt', 'json', 'xml', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'ico',
+                       'mp3', 'wav', 'ogg', 'flac', 'aac', 'm4a', 'opus', 'mp4', 'webm'}
+PROGRAM_EXTENSIONS = {'exe', 'msi', 'apk', 'dmg', 'deb', 'rpm', 'bin', 'iso', 'bat', 'cmd', 'com', 'scr', 'ps1',
+                      'vbs', 'js', 'jar', 'hta', 'lnk', 'reg', 'msix', 'appx'}
+
+
+def name_extension(name):
+    return Path(str(name or '')).suffix.lower().lstrip('.')
+
+
+class NotAFile(Exception):
+    """The server answered a file link with a web page."""
+
+
+def cookie_jar(rows):
+    """Cookies of one address, sent on only to the sites they belong to."""
+    jar = http.cookiejar.CookieJar(http.cookiejar.DefaultCookiePolicy(
+        strict_ns_domain=http.cookiejar.DefaultCookiePolicy.DomainStrictNonDomain))
+    for row in rows or []:
+        domain = row['domain']
+        jar.set_cookie(http.cookiejar.Cookie(
+            0, row['name'], row['value'], None, False, domain, domain.startswith('.'), domain.startswith('.'),
+            row['path'] or '/', True, row['secure'], None, True, None, None, {}))
+    return jar
 
 
 def safe_filename(name):
@@ -492,6 +519,25 @@ CERTIFICATE_ESSENCE = (
     ('CERTIFICATE_EXPIRED', 'Lejárt a tanúsítvány.'),
     ('COMMON_NAME_IS_INCORRECT', 'A gépnév nem egyezik a tanúsítvánnyal.'),
 )
+
+
+LOAD_FAILURES = {
+    'WEBVIEW_NAV_ERR_CONNECTION': 'Nem érem el a kiszolgálót. Ellenőrizd a címet és az internetkapcsolatot.',
+    'WEBVIEW_NAV_ERR_AUTH': 'Az oldal belépést kér.',
+    'WEBVIEW_NAV_ERR_SECURITY': 'Biztonsági okból nem nyitható meg.',
+    'WEBVIEW_NAV_ERR_NOT_FOUND': 'Az oldal nem található.',
+    'WEBVIEW_NAV_ERR_REQUEST': 'A kiszolgáló elutasította a kérést.',
+}
+
+
+def failure_sentence(url, category):
+    """Say which site failed and why."""
+    try:
+        host = urlsplit(url).hostname or ''
+    except ValueError:
+        host = ''
+    reason = next((text for name, text in LOAD_FAILURES.items() if getattr(web, name, None) == category), '')
+    return ' '.join(part for part in ('Az oldal betöltése nem sikerült.', host + '.' if host else '', reason) if part)
 
 
 def certificate_essence(detail=''):
@@ -1141,7 +1187,7 @@ QUICK_NAV = r"""(() => {
         }
         if (event.altKey || event.ctrlKey || event.metaKey || event.repeat || event.isComposing) return;
         const kind = keys[event.key && event.key.toLowerCase()];
-        if (!kind) return;
+        if (!kind || window.__superBrowserLettersOff) return;
         const rows = listFor(kind);
         if (!rows.length) {
             event.preventDefault();
@@ -1214,6 +1260,8 @@ QUICK_NAV = r"""(() => {
         } catch (error) {
             return;
         }
+        // Blob and data links exist only inside the page. Edge saves them itself.
+        if (!/^https?:$/i.test(link.protocol)) return;
         const named = link.getAttribute('download');
         if (named === null && !filePattern.test(pathname)) return;
         event.preventDefault();
@@ -1297,9 +1345,23 @@ FIELD_TYPES = {
 }
 
 
+def from_suffix(number):
+    """Hungarian -ból or -ből for a spoken whole number."""
+    number = abs(int(number))
+    if number == 0:
+        return 'ból'
+    if number % 10:
+        return 'ból' if number % 10 in (3, 6, 8) else 'ből'
+    if number % 100:
+        return 'ból' if number % 100 in (20, 30, 60, 80) else 'ből'
+    if number % 1000:
+        return 'ból'
+    return 'ből' if number % 1000000 else 'ból'
+
+
 def find_sentence(position, total):
     """Spoken place of the current search match."""
-    return f'{int(position)} a {int(total)}-ből.'
+    return f'{int(position)} a {int(total)}-{from_suffix(total)}.'
 
 
 def place_sentence(data):
@@ -1354,12 +1416,12 @@ def quick_nav_sentence(message):
     sentence = f'{position}. {kind}, összesen {total}. {name}'
     if message.get('kind') == 'Űrlapmező' and 'fieldType' in message:
         label = str(message.get('name') or '').strip() or 'Névtelen mező'
-        required = 'Kötelező.' if message.get('required') is True else 'Nem kötelező.'
+        required = ' Kötelező.' if message.get('required') is True else ''
         error = str(message.get('error') or '').strip().rstrip('.')
-        error_part = f'Hiba: {error}.' if error else 'Nincs hiba.'
+        error_part = f' Hiba: {error}.' if error else ''
         field_type = FIELD_TYPES.get(str(message.get('fieldType') or '').lower(), 'mező')
         sentence = (f'{position}. {kind}, összesen {total}. Címke: {label}. '
-                    f'Típus: {field_type}. {required} {error_part}')
+                    f'Típus: {field_type}.{required}{error_part}')
         selected = str(message.get('selected') or '')[:200].strip()
         if selected:
             sentence += f' Kijelölve: {selected}.'
@@ -1384,31 +1446,58 @@ def quick_nav_sentence(message):
 
 
 def speak_overview(text):
-    """Say the load sentence. NVDA or JAWS speaks it; otherwise SAPI does."""
-    if _speak_nvda(text) or _speak_jaws(text) or _speak_sapi(text):
+    """Speak with the running screen reader; use SAPI only when none is running."""
+    if _speak_nvda(text) or _speak_jaws(text):
         return True
-    return False
+    if reader_running():
+        return False
+    return _speak_sapi(text)
+
+
+def reader_running():
+    """True while NVDA or JAWS is running."""
+    library = _nvda_library()
+    if library is not None and library.nvdaController_testIfRunning() == 0:
+        return True
+    return bool(ctypes.windll.user32.FindWindowW('JFWUI2', None))
+
+
+_nvda_client = None
+
+
+def _nvda_library():
+    """NVDA has no client library of its own; the SuperDL Core ships it."""
+    global _nvda_client
+    if _nvda_client is not None:
+        return _nvda_client or None
+    roots = []
+    package = sys.modules.get('superdl')
+    for folder in list(getattr(package, '__path__', None) or []):
+        roots.append(Path(folder) / 'tolk')
+    if getattr(sys, '_MEIPASS', None):
+        roots.append(Path(sys._MEIPASS) / 'superdl' / 'tolk')
+    roots.append(Path(os.environ.get('LOCALAPPDATA', '')) / 'Programs/SuperDL/_internal/superdl/tolk')
+    name = f'nvdaControllerClient{struct.calcsize("P") * 8}.dll'
+    for root in roots:
+        try:
+            if not (root / name).is_file():
+                continue
+            library = ctypes.WinDLL(str(root / name))
+            library.nvdaController_testIfRunning.restype = ctypes.c_ulong
+            library.nvdaController_speakText.argtypes = [ctypes.c_wchar_p]
+            library.nvdaController_speakText.restype = ctypes.c_ulong
+            _nvda_client = library
+            return library
+        except (OSError, AttributeError):
+            continue
+    _nvda_client = False
+    return None
 
 
 def _speak_nvda(text):
-    roots = [Path(os_path) for os_path in (
-        os.environ.get('ProgramFiles', r'C:\Program Files'),
-        os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'),
-    )]
-    names = ('nvdaControllerClient64.dll', 'nvdaControllerClient32.dll')
-    for root in roots:
-        for name in names:
-            library = root / 'NVDA' / name
-            if not library.is_file():
-                continue
-            try:
-                dll = ctypes.WinDLL(str(library))
-                dll.nvdaController_speakText.argtypes = [ctypes.c_wchar_p]
-                dll.nvdaController_speakText.restype = ctypes.c_uint
-                return dll.nvdaController_speakText(text) == 0
-            except OSError:
-                continue
-    return False
+    library = _nvda_library()
+    return (library is not None and library.nvdaController_testIfRunning() == 0
+            and library.nvdaController_speakText(str(text)) == 0)
 
 
 def _speak_jaws(text):
@@ -1423,13 +1512,20 @@ def _speak_jaws(text):
         return False
 
 
+_sapi_voice = None
+
+
 def _speak_sapi(text):
+    global _sapi_voice
     try:
-        import win32com.client
-        voice = win32com.client.Dispatch('SAPI.SpVoice')
-        voice.Speak(text, 1)
+        if _sapi_voice is None:
+            import win32com.client
+            _sapi_voice = win32com.client.Dispatch('SAPI.SpVoice')
+        # The voice stays referenced: releasing it would cut asynchronous speech.
+        _sapi_voice.Speak(text, 1)
         return True
     except Exception:
+        _sapi_voice = None
         return False
 
 
@@ -1823,17 +1919,35 @@ MEDIA_STATUS = """Array.from(document.querySelectorAll('video,audio')).slice(0,2
 }))"""
 
 
+SECRET_WORDS = {'auth', 'authorize', 'callback', 'oauth', 'oauth2', 'oidc',
+                'login', 'signin', 'sso', 'token', 'reset', 'password'}
+SECRET_PARAMETERS = SECRET_WORDS | {
+    'otp', 'passwd', 'pwd', 'pass', 'secret', 'session', 'sessionid', 'sid', 'phpsessid',
+    'jsessionid', 'ticket', 'sig', 'signature', 'hmac', 'jwt', 'apikey', 'credential', 'nonce',
+    'accesstoken', 'idtoken', 'refreshtoken', 'authtoken', 'samlrequest', 'samlresponse', 'magic', 'invite'}
+
+
+def secret_parameter(name):
+    """True when a query parameter usually carries a sign-in secret."""
+    words = re.findall(r'[a-z0-9]+', re.sub(r'([a-z])([A-Z])', r'\1 \2', str(name)).casefold())
+    return ''.join(words) in SECRET_PARAMETERS | {'key', 'code'} or any(word in SECRET_PARAMETERS for word in words)
+
+
 def remember_url(url):
-    if not web_url(url):
+    """An address may be stored unless it carries a sign-in or a secret."""
+    if not web_url(url) or len(url) > 4000:
         return False
     parsed = urlsplit(url)
-    if parsed.username is not None or parsed.password is not None or parsed.query or parsed.fragment:
+    if parsed.username is not None or parsed.password is not None:
         return False
-    segments = re.findall(r'[a-z0-9]+', unquote(parsed.path).casefold())
-    return not any(segment in {'auth', 'authorize', 'callback', 'oauth', 'oauth2', 'oidc',
-                               'login', 'signin', 'sso', 'token', 'reset', 'password'}
-                   for segment in segments)
-
+    route, _, fragment_query = parsed.fragment.partition('?')
+    if not fragment_query and '=' in route:
+        route, fragment_query = '', route
+    segments = re.findall(r'[a-z0-9]+', unquote(parsed.path + '/' + route).casefold())
+    if any(segment in SECRET_WORDS for segment in segments):
+        return False
+    return not any(secret_parameter(unquote(part.partition('=')[0]))
+                   for part in re.split('[&;]', parsed.query + '&' + fragment_query) if part)
 
 
 MACRO_CONTROLS = r"""(() => {
@@ -1982,45 +2096,66 @@ def load_browsing_state(private=False):
     result['logins'] = logins
     if locked: result['_locked']=locked
     result['extensions'] = saved_extensions(data.get('extensions'))
+    for key in ('quiet_hosts', 'letters_off'):
+        rows = data.get(key)
+        result[key] = [row for row in rows if isinstance(row, str) and row][-200:] if isinstance(rows, list) else []
     return result
 
 
 OPEN_WINDOWS = []
-PRIVATE_PROCESSES = []
 
 
-def launch_private_process(url=None):
-    """Start a private window in its own process, with its own WebView profile."""
-    app_name = f'SuperBrowserPrivate-{uuid4().hex}'
-    env = os.environ.copy()
-    env['SUPERBROWSER_PRIVATE'] = '1'
-    env['SUPERBROWSER_PRIVATE_APP'] = app_name
-    runtime=Path(sys.executable)
-    if getattr(sys,'frozen',False):
-        runtime=Path.home()/'AppData/Local/Programs/Python/Python312/pythonw.exe'
-        if not runtime.is_file():
-            raise OSError('A privát ablakhoz külön Python 3.12 és wxPython szükséges.')
-    env.pop('WEBVIEW2_USER_DATA_FOLDER',None)
-    command = [str(runtime), '-E','-P',str(Path(__file__).resolve())]
-    if web_url(url or ''):
-        command.append(url)
-    process = subprocess.Popen(command, env=env)
-    PRIVATE_PROCESSES.append(process)
-    return app_name, process
+def private_root():
+    return Path(tempfile.gettempdir()) / 'SuperBrowserPrivat'
 
 
-def remove_private_profile(path):
-    """Drop the private WebView folder. It is not the regular profile."""
-    if not path:
-        return
-    folder = Path(path)
-    if not re.fullmatch(r'SuperBrowserPrivate-[0-9a-f]{32}',folder.name) or folder.resolve()!=folder.absolute():
-        return
-    for _ in range(8):
+class PrivateProfile:
+    """A separate WebView folder, shared by private windows and removed after the last one."""
+
+    def __init__(self):
+        root = private_root()
+        root.mkdir(parents=True, exist_ok=True)
+        self.folder = root / ('SuperBrowserPrivate-' + uuid4().hex)
+        self.folder.mkdir()
+        # Windows refuses to delete an open file, so the lock marks a profile in use.
+        self.lock = (self.folder / 'hasznalatban.lock').open('w')
+        self.windows = 0
+
+    def release(self):
+        self.windows -= 1
+        if self.windows > 0 or self.lock.closed:
+            return
+        self.lock.close()
+        # Edge needs a moment to let go of its files.
+        threading.Thread(target=remove_private_profile, args=(self.folder, 60)).start()
+
+
+def remove_private_profile(folder, seconds=2):
+    folder = Path(folder)
+    if not re.fullmatch(r'SuperBrowserPrivate-[0-9a-f]{32}', folder.name) or folder.parent != private_root():
+        return False
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            (folder / 'hasznalatban.lock').unlink(missing_ok=True)
+        except OSError:
+            return False
         shutil.rmtree(folder, ignore_errors=True)
         if not folder.exists():
-            return
-        time.sleep(0.25)
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.5)
+
+
+def remove_stale_profiles():
+    """Clean up after a crash. A profile in use keeps its lock and stays."""
+    try:
+        folders = list(private_root().iterdir())
+    except OSError:
+        return
+    for folder in folders:
+        remove_private_profile(folder)
 
 
 class GUID(ctypes.Structure):
@@ -2111,17 +2246,48 @@ def _task_string(pointer):
     return text
 
 
-def _read_cookie(pointer):
+IID_SETTINGS2 = _guid('{EE9A0F68-F46C-4E32-AC23-EF8CAC224D2A}')
+
+
+def browser_agent(page):
+    """User agent from the engine settings. A page script here could wait on itself."""
+    native = _native_pointer(page)
+    core = _query(native, IID_WEBVIEW) if native else None
+    if not core:
+        return ''
+    settings, text = ctypes.c_void_p(), ctypes.c_void_p()
+    extended = None
+    try:
+        if _com_call(core, 3, HRESULT, [ctypes.POINTER(ctypes.c_void_p)], [ctypes.byref(settings)]) != 0:
+            return ''
+        extended = _query(settings.value, IID_SETTINGS2)
+        if not extended or _com_call(extended, 21, HRESULT, [ctypes.POINTER(ctypes.c_void_p)],
+                                     [ctypes.byref(text)]) != 0:
+            return ''
+        return _task_string(text.value)
+    finally:
+        _release(extended)
+        _release(settings.value)
+        _release(core)
+
+
+def _read_cookie(pointer, secret=False):
     def text_at(index):
         slot = ctypes.c_void_p()
         if _com_call(pointer, index, HRESULT, [ctypes.POINTER(ctypes.c_void_p)], [ctypes.byref(slot)]) != 0:
             return ''
         return _task_string(slot.value)
 
-    return {'name': text_at(3), 'domain': text_at(6), 'path': text_at(7)}
+    row = {'name': text_at(3), 'domain': text_at(6), 'path': text_at(7)}
+    if secret:
+        flag = ctypes.c_int()
+        code = _com_call(pointer, 14, HRESULT, [ctypes.POINTER(ctypes.c_int)], [ctypes.byref(flag)])
+        # An unreadable flag counts as secure, so the cookie never leaves over plain http.
+        row.update(value=text_at(4), secure=code != 0 or bool(flag.value))
+    return row
 
 
-def _read_cookie_list(pointer):
+def _read_cookie_list(pointer, secret=False):
     count = ctypes.c_uint()
     if not pointer or _com_call(pointer, 3, HRESULT, [ctypes.POINTER(ctypes.c_uint)], [ctypes.byref(count)]) != 0:
         return []
@@ -2132,7 +2298,7 @@ def _read_cookie_list(pointer):
                      [index, ctypes.byref(cookie)]) != 0 or not cookie.value:
             continue
         try:
-            row = _read_cookie(cookie.value)
+            row = _read_cookie(cookie.value, secret)
         finally:
             _release(cookie.value)
         if row['name']:
@@ -2232,10 +2398,15 @@ def cookies_cleared_sentence(count, host):
 
 
 class Browser(wx.Frame):
-    def __init__(self, parent=None, start_url=None, private=False, shared_state=None):
+    def __init__(self, parent=None, start_url=None, private=False, shared_state=None, private_profile=None):
         title = 'Super Browser – privát' if private else 'Super Browser – próba'
         super().__init__(parent, title=title, size=(1100, 750))
         self.private = bool(private)
+        self.private_profile = (private_profile or PrivateProfile()) if self.private else None
+        if self.private_profile:
+            self.private_profile.windows += 1
+        else:
+            threading.Thread(target=remove_stale_profiles, daemon=True).start()
         self.panel = wx.Panel(self)
         self.bar = wx.TextCtrl(self.panel, style=wx.TE_PROCESS_ENTER)
         self.bar.SetName('Webcím vagy keresés')
@@ -2264,7 +2435,6 @@ class Browser(wx.Frame):
             self.load_sounds = json.loads(SOUND_SETTING.read_text(encoding='utf-8')) is True
         except (OSError, ValueError):
             self.load_sounds = True
-        self.quiet_hosts = set()
         self.browsing = load_browsing_state(self.private) if shared_state is None else shared_state
         self.closed_tabs = []
         self.player_transfers = {}
@@ -2339,6 +2509,15 @@ class Browser(wx.Frame):
     def current_url(self):
         return self.page.current_url
 
+    @property
+    def quiet_hosts(self):
+        return self.browsing['quiet_hosts']
+
+    def say(self, sentence):
+        """Show a message and speak it. A status bar alone is silent for a blind user."""
+        self.SetStatusText(sentence)
+        speak_overview(sentence)
+
     def homepage(self):
         url = self.browsing.get('homepage',startmod.HOME)
         return url if url==startmod.HOME or remember_url(url) else ''
@@ -2396,15 +2575,33 @@ class Browser(wx.Frame):
     def new_tab(self, target=None, *, home=True):
         if self.closing:
             return
-        page = web.WebView.New(self.tabs, backend=web.WebViewBackendEdge)
+        page = self.create_view()
         self.attach_tab(page)
         if target:
             self.load(target)
         elif home:
             self.open_homepage()
 
+    def create_view(self):
+        if not self.private_profile:
+            return web.WebView.New(self.tabs, backend=web.WebViewBackendEdge)
+        # Edge reads the profile folder once, while the view is being created.
+        name = 'WEBVIEW2_USER_DATA_FOLDER'
+        previous = os.environ.get(name)
+        os.environ[name] = str(self.private_profile.folder)
+        try:
+            return web.WebView.New(self.tabs, backend=web.WebViewBackendEdge)
+        finally:
+            if previous is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = previous
+
     def open_new_window(self):
-        frame = Browser(private=self.private, shared_state=self.browsing)
+        self.show_window(Browser(private=self.private, shared_state=self.browsing,
+                                 private_profile=self.private_profile))
+
+    def show_window(self, frame):
         OPEN_WINDOWS.append(frame)
         frame.Bind(wx.EVT_CLOSE, lambda event, owner=frame: self._forget_window(owner, event))
         frame.Show()
@@ -2425,9 +2622,9 @@ class Browser(wx.Frame):
             self.open_new_window()
             return
         try:
-            self.private_profile, self.private_process = launch_private_process()
+            self.show_window(Browser(private=True))
         except OSError as exc:
-            wx.MessageBox(str(exc),'Privát ablak',parent=self)
+            wx.MessageBox(f'A privát ablak nem nyitható meg. {exc}', 'Privát ablak', parent=self)
 
     @staticmethod
     def _forget_window(owner, event):
@@ -2587,8 +2784,10 @@ class Browser(wx.Frame):
         self.cycle_tab(-1)
 
     def cycle_tab(self, offset):
-        index = (self.tabs.GetSelection() + offset) % self.tabs.GetPageCount()
+        count = self.tabs.GetPageCount()
+        index = (self.tabs.GetSelection() + offset) % count
         self.select_tab(index)
+        speak_overview(f'{index + 1}. lap, összesen {count}. {self.page.tab_title}')
 
     def close_tab(self):
         if self.page.opener is None and remember_url(self.current_url):
@@ -2598,6 +2797,7 @@ class Browser(wx.Frame):
         index = self.tabs.GetSelection()
         if self.tabs.GetPageCount() == 1:
             self.new_tab()
+        self._drop_ad_core(self.tabs.GetPage(index))
         self.tabs.DeletePage(index)
         self.select_tab(min(index, self.tabs.GetPageCount() - 1), save_address=False)
 
@@ -2665,6 +2865,11 @@ class Browser(wx.Frame):
         self.save_browsing_state()
         self.closing = True
         self.release_browser_hotkeys()
+        for index in range(self.tabs.GetPageCount()):
+            self._drop_ad_core(self.tabs.GetPage(index))
+        if self.private_profile:
+            profile, self.private_profile = self.private_profile, None
+            wx.CallAfter(profile.release)
         event.Skip()
 
     def add_commands(self):
@@ -2723,7 +2928,6 @@ class Browser(wx.Frame):
                 ('Sütik…', self.show_cookies),
                 ('Belépések…', self.show_logins),
                 ('Hirdetésszűrés', self.speak_ad_filter),
-                ('Bővítmények…', self.show_extensions),
                 ('Oldaltérkép\tCtrl+Shift+M', self.page_map),
                 ('Oldal kivonata és keresés…', self.article_sources),
                 ('Tiszta olvasónézet\tCtrl+Shift+R', self.read_page),
@@ -2763,6 +2967,8 @@ class Browser(wx.Frame):
         self.Bind(wx.EVT_MENU, self.test_cues, trial)
         self.quiet_item = settings.AppendCheckItem(wx.ID_ANY, '&Csendes mód ezen a webhelyen')
         self.Bind(wx.EVT_MENU, self.toggle_quiet_site, self.quiet_item)
+        self.letters_item = settings.AppendCheckItem(wx.ID_ANY, 'B&etűs gyorsugrás ezen a webhelyen')
+        self.Bind(wx.EVT_MENU, self.toggle_letters, self.letters_item)
         restore = settings.AppendCheckItem(wx.ID_ANY, 'Lapok visszaállítása a következő indításkor')
         restore.Check(self.browsing['restore'])
         self.Bind(wx.EVT_MENU, self.toggle_restore, restore)
@@ -2796,7 +3002,7 @@ class Browser(wx.Frame):
             SOUND_SETTING.parent.mkdir(parents=True, exist_ok=True)
             SOUND_SETTING.write_text(json.dumps(self.load_sounds), encoding='utf-8')
         except OSError:
-            self.SetStatusText('A hangbeállítás most érvényes, de nem sikerült elmenteni.')
+            self.say('A hangbeállítás most érvényes, de nem sikerült elmenteni.')
 
     def play_load_cue(self, name):
         if self.load_sounds:
@@ -2837,7 +3043,7 @@ class Browser(wx.Frame):
             write_browsing_state(self.browsing)
             return True
         except OSError:
-            self.SetStatusText('A böngészési adatok mentése nem sikerült.')
+            self.say('A böngészési adatok mentése nem sikerült.')
 
     def restore_session(self):
         if self.closing or self.current_url or self.bar.GetValue():
@@ -2918,7 +3124,7 @@ class Browser(wx.Frame):
             return
         url = self.current_url
         if not remember_url(url) or self.page.opener is not None:
-            self.SetStatusText('Ez a cím adatvédelmi okból nem menthető könyvjelzőként.')
+            self.say('Ez a cím belépési vagy titkos adatot tartalmazhat, ezért nem menthető könyvjelzőként.')
             return
         with wx.TextEntryDialog(self, 'A könyvjelző neve.', 'Könyvjelző', self.proposed_bookmark_name()) as dialog:
             if dialog.ShowModal() != wx.ID_OK:
@@ -3102,7 +3308,7 @@ class Browser(wx.Frame):
 
     def find_on_page(self):
         if not self.current_url:
-            self.SetStatusText('Előbb nyiss meg egy weboldalt.')
+            self.say('Előbb nyiss meg egy weboldalt.')
             return
         with wx.Dialog(self, title='Keresés az oldalon') as dialog:
             layout = wx.BoxSizer(wx.VERTICAL)
@@ -3141,15 +3347,40 @@ class Browser(wx.Frame):
         host = urlsplit(self.current_url).hostname
         self.quiet_item.Enable(bool(host))
         self.quiet_item.Check(host in self.quiet_hosts)
+        self.letters_item.Enable(bool(host))
+        self.letters_item.Check(host not in self.browsing['letters_off'])
+
+    def toggle_letters(self, event):
+        """Give H, K, F, D, G and T back to a site with shortcuts of its own."""
+        host = urlsplit(self.current_url).hostname
+        if not host:
+            return
+        rows = self.browsing['letters_off']
+        if event.IsChecked() and host in rows:
+            rows.remove(host)
+        elif not event.IsChecked() and host not in rows:
+            rows.append(host)
+            del rows[:-200]
+        self.save_browsing_state()
+        self.configure_letters(self.page)
+        self.say('Betűs gyorsugrás bekapcsolva ezen a webhelyen.' if event.IsChecked()
+                 else 'Betűs gyorsugrás kikapcsolva. A betűk a webhelyé.')
+
+    def configure_letters(self, page):
+        host = urlsplit(page.current_url or '').hostname
+        page.RunScriptAsync('window.__superBrowserLettersOff=' + json.dumps(host in self.browsing['letters_off']))
 
     def toggle_quiet_site(self, event):
         host = urlsplit(self.current_url).hostname
         if not host:
             return
         if event.IsChecked():
-            self.quiet_hosts.add(host)
-        else:
-            self.quiet_hosts.discard(host)
+            if host not in self.quiet_hosts:
+                self.quiet_hosts.append(host)
+                del self.quiet_hosts[:-200]
+        elif host in self.quiet_hosts:
+            self.quiet_hosts.remove(host)
+        self.save_browsing_state()
         if self.current_url == startmod.HOME:
             if self.page.start_data!=self.start_settings(): self.super_start()
             else: self.refresh_start(self.page,True)
@@ -3288,7 +3519,7 @@ class Browser(wx.Frame):
             return False
         if not self.current_url:
             if announce and not quiet_if_missing:
-                self.SetStatusText('Előbb nyiss meg egy weboldalt.')
+                self.say('Előbb nyiss meg egy weboldalt.')
             return False
         try:
             ready = script_json(self.page, 'window.__superBrowserRestorePlace instanceof Function') is True
@@ -3318,7 +3549,7 @@ class Browser(wx.Frame):
         if target:
             self.load(target)
         else:
-            self.SetStatusText('Adj meg egy webcímet vagy keresőkifejezést.')
+            self.say('Adj meg egy webcímet vagy keresőkifejezést.')
 
     def start_settings(self):
         if not self.private: self.start_config=startmod.config()
@@ -3327,7 +3558,7 @@ class Browser(wx.Frame):
     def start_favorite(self,i):
         rows=self.start_settings()['fav']
         if len(rows)>=i: self.load(rows[i-1][1])
-        else: self.SetStatusText('Ehhez a számhoz még nincs kedvenc.')
+        else: self.say('Ehhez a számhoz még nincs kedvenc.')
 
     def super_start(self,focus=''):
         page=self.page
@@ -3433,15 +3664,27 @@ class Browser(wx.Frame):
             self.super_start()
             return
         self.clear_tiktok_pin(announce=False)
-        self.page.focus_url = target
-        self.page.load_status = 'Betöltés…'
+        page = self.page
+        page.failure_spoken = ('', 0)
+        page.focus_url = target
+        page.load_status = 'Betöltés…'
         self.update_tab_status()
-        self.page.LoadURL(target)
+        self.load_filtered(page, target, time.monotonic() + 1.5)
+
+    def load_filtered(self, page, target, deadline):
+        """Give a new tab a moment to install the ad filter, then load in any case."""
+        if self.closing or not page or page.focus_url != target:
+            return
+        if not getattr(page, 'ad_filter_ready', False) and time.monotonic() < deadline:
+            self.install_ad_filter(page)
+            wx.CallLater(40, self.load_filtered, page, target, deadline)
+            return
+        page.LoadURL(target)
 
     def show_privacy(self):
         self.show_browser_text('Adatvédelem és biztonság', 'Adatvédelmi tájékoztató',
                                lambda: """Super Browser – Adatvédelem és biztonság
-Próbaverzió, 2026. december 24.
+Próbaverzió, 2026. december 26.
 
 Mit kap a SuperDL csapata?
 
@@ -3451,17 +3694,17 @@ Kihez jutnak el az adatok böngészéskor?
 
 A megnyitott webhely és az általa betöltött szolgáltatások hálózati kéréseket kapnak. A webhely láthatja az IP-címedet és az ott elküldött adatokat. Ez a saját weboldalainkra is érvényes, ha felkeresed őket. A keresést a kiválasztott kereső kapja. A Super Start a kiválasztott hírforrásokat és megadott település esetén az Open-Meteo szolgáltatást kérdezi le. A jegyzetek és a beállítások helyi fájlban tárolódnak. Az F9 először a lejátszó fájlját kéri le. A támogatott médiaoldalakat a gépeden futó SuperDL-letöltő is kezelheti.
 
-A Microsoft Edge WebView2 böngészőmotorra, a weboldalakra és a bővítményekre saját adatkezelési feltételeik vonatkozhatnak. Csak megbízható bővítményt használj.
+A Microsoft Edge WebView2 böngészőmotorra és a weboldalakra saját adatkezelési feltételeik vonatkozhatnak.
 
 Mi marad a számítógépeden?
 
-A helyi profilban sütik és bejelentkezési adatok maradhatnak. A böngésző helyben tárolhat előzményeket, könyvjelzőket, lapcímeket, műveletsorokat és beállításokat. A diagnosztikai napló webhelyneveket, gyorsbillentyűket és lejátszási vagy letöltési állapotokat tartalmazhat. A naplót megosztás előtt nézd át.
+A helyi profilban sütik és bejelentkezési adatok maradhatnak. A böngésző helyben tárolhat előzményeket, könyvjelzőket, lapcímeket, műveletsorokat és beállításokat. Az előzmények és a könyvjelzők a teljes webcímet tárolják, a keresőszavakkal együtt. A belépési adatot sejtető címeket kihagyják. A diagnosztikai napló webhelyneveket, gyorsbillentyűket és lejátszási vagy letöltési állapotokat tartalmazhat. A naplót megosztás előtt nézd át.
 
 A mentett jelszavakat a Windows DPAPI védi. A felhasználónevek és webhelynevek olvashatók maradnak. A saját Windows-fiókodban futó alkalmazások hozzáférhetnek a mentett jelszavakhoz.
 
 Mit tehetsz?
 
-Az Eszközök menüben a Sütik és a Belépések alatt ellenőrizheted és törölheted a mentett adatokat. A sütik törlése kijelentkeztethet. A Ctrl+Shift+N külön profilt nyit, ehhez Python 3.12 és wxPython szükséges. A privát ablak sem rejt el a webhelyek elől, és a letöltött fájlok a gépeden maradnak.
+Az Eszközök menüben a Sütik és a Belépések alatt ellenőrizheted és törölheted a mentett adatokat. A sütik törlése kijelentkeztethet. A Ctrl+Shift+N külön, ideiglenes profilt nyit. Ezt a böngésző az utolsó privát ablak bezárása után törli. A privát ablak sem rejt el a webhelyek elől, és a letöltött fájlok a gépeden maradnak.
 
 Mielőtt engedélyezed a mikrofont, a kamerát vagy a helyadatokat, ellenőrizd, melyik webhely kéri őket. Tanúsítványhiba esetén lépj vissza az Alt és a balra nyíl billentyűvel.""")
 
@@ -3488,7 +3731,8 @@ Táblában a T a következő cella, a Shift+T az előző. Ctrl+Alt+nyilak: cella
 A cella mondat a sorszámot, a táblázatot, a sort, az oszlopot és a tartalmat mondja. Üres cellánál: nincs tartalom.
 A böngésző kimondja a sorszámot. Ezek a billentyűk csak akkor a böngészőé, ha a képernyőolvasó nem vette el őket.
 Szövegmezőben a betű gépelés marad. Onnan a következő mező a Tab.
-Űrlapmezőnél a böngésző bemondja a címkét, a mező típusát, hogy kötelező-e, és a hibát, ha van.
+Űrlapmezőnél a böngésző bemondja a címkét és a mező típusát. Azt, hogy kötelező vagy hibás, csak akkor, ha tényleg az.
+Ha egy webhely maga használja ezeket a betűket, például a YouTube, a Beállítások menü Betűs gyorsugrás ezen a webhelyen pontjával átadhatod neki.
 
 Lapok
 Ctrl+T: új lap. Ctrl+N: új ablak. Ctrl+Tab vagy Ctrl+Shift+Tab: következő vagy előző lap.
@@ -3516,8 +3760,7 @@ Hely, mikrofon vagy kamera kérésekor a böngésző bemondja a gépnevet és az
 Az Eszközök menü Belépések pontja a mentett belépéseket mondja: felhasználónév és gépnév. A jelszó értékét nem mondja ki.
 Ha az oldalon jelszómező van, a böngésző felajánlja a mentett belépést, és kérésre kitölti.
 Űrlap elküldésekor megkérdezi, menti-e a belépést. Privát ablakban a belépés nem kerül a rendes profilba.
-A hálózati hirdetésszűrés a hirdetőkiszolgálók kéréseit tartja vissza. Ha egyet sem tartott vissza, ezt mondja: „A hálózati hirdetésszűrés be van kapcsolva.” Ha tartott vissza, a számot mondja, például: „A szűrés 2 kérést tartott vissza.”
-Az Eszközök menü Bővítmények pontja helyi mappából vesz fel bővítményt, ha abban manifest.json van. A lista a nevet és azt mondja, hogy be van-e kapcsolva. A Kapcsolás ki- vagy bekapcsolja. Privát ablakban a bővítmény nem kerül a rendes profilba.
+A hálózati hirdetésszűrés a hirdetőkiszolgálók kéréseit tartja vissza. Az állapotát az Eszközök menü Hirdetésszűrés pontja mondja el. Ha egyet sem tartott vissza, ezt mondja: „A hálózati hirdetésszűrés be van kapcsolva.” Ha tartott vissza, a számot mondja, például: „A szűrés 2 kérést tartott vissza.”
 
 TikTok és letöltés
 Nyiss meg egy videót. F8, vagy Ctrl+L, Tab, Enter: TikTok-videó műveletei.
@@ -3528,7 +3771,8 @@ Shift+F9: eredeti videó vagy médiafájl. Ctrl+F9: MP3. Ctrl+Shift+F9: formátu
 Ezek csak az aktuális letöltésre érvényesek. Az F9 továbbra is a mentett beállításokat használja.
 A letöltő indulását két hang, a sikert három emelkedő, a hibát három ereszkedő hang jelzi. A Beállítások menü Hangpróba pontja először a két oldalbetöltési, majd a három letöltési jelzést játssza le, kikapcsolt jelzéseknél is. A Beállítások menüben a Letöltési hangjelzések kikapcsolhatók.
 Ctrl+S: fájlletöltés. A kijelölt hivatkozás töltődik le, különben az oldal címe.
-A fájlhivatkozás és a letöltésre jelölt link kattintásra is a böngészőbe kerül, nem a SuperDL-be.
+Fájlhivatkozásnál a böngésző megkérdezi, megnyitod vagy letöltöd-e. A PDF, a kép és a szövegfájl a böngészőben is megnyitható.
+Ha a webhely fájl helyett weboldalt küld, például belépést kér, a böngésző nem menti el, hanem felajánlja a megnyitását.
 A böngésző bemondja, mi indul, melyik mappába kerül, és mikor kész a fájl.
 Ctrl+J: futó és befejezett letöltések. Innen a legutóbbi célmappa is megnyitható.
 A mappaválasztásnál mentheted a mappát és a formátumot, így az F9 legközelebb kérdés nélkül indít.
@@ -3587,15 +3831,19 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
     def stop_loading(self):
         page = self.page
         if not page.IsBusy():
-            self.SetStatusText('Jelenleg nincs folyamatban oldalbetöltés.')
+            self.say('Jelenleg nincs folyamatban oldalbetöltés.')
             return
         page.focus_url = None
         page.sound_target = None
         page.Stop()
+        page.stopped = True
+        page.overview_token = None
         page.load_status = 'Az oldal betöltését leállítottad.'
         self.update_tab_status()
+        speak_overview(page.load_status)
 
     def reload_page(self):
+        self.page.failure_spoken = ('', 0)
         self.page.Reload()
 
     def change_zoom(self, step=None):
@@ -3607,7 +3855,7 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
             percent = max(50, min(300, current + step))
         page.SetZoomFactor(percent / 100)
         actual = round(page.GetZoomFactor() * 100)
-        self.SetStatusText(f'Oldal nagyítása: {actual}%.')
+        self.say(f'Oldal nagyítása: {actual}%.')
 
     def history(self, available, action):
         if available():
@@ -3666,15 +3914,17 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
                 return
             if pinned and (not other_video or not pinned['url']):
                 page.tiktok_pin = None
-            if web_url(target) and download_extension(target):
+            page.stopped = False
+            page.failure_token = None
+            if self.is_file(page, target):
                 event.Veto()
+                page.focus_url = page.sound_target = None
                 if page is self.page:
-                    self.start_file_download(target, '')
+                    wx.CallAfter(self.offer_file, page, target, '')
                 return
             if web_url(target):
                 self.install_ad_filter(page)
                 page.blocked_ads = 0
-                page.ad_spoken_count = None
                 current = page.current_url or ''
                 if web_url(current) and target != current and current != getattr(page, 'certificate_url', ''):
                     page.leave_url = current
@@ -3690,6 +3940,10 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
                     page.focus_url = target
         event.Skip()
 
+    def is_file(self, page, url):
+        """True for a file link the user has not chosen to open in the browser."""
+        return bool(web_url(url) and download_extension(url) and getattr(page, 'open_file_url', '') != url)
+
     def record_navigation(self, event, page):
         url = event.GetURL()
         if url != page.GetCurrentURL() or not web_url(url):
@@ -3702,7 +3956,7 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
         return page
 
     def navigated(self, event, page):
-        if download_extension(event.GetURL()):
+        if self.is_file(page, event.GetURL()):
             event.Skip()
             return
         if self.record_navigation(event, page) is not None and page.sound_target == event.GetURL():
@@ -3737,7 +3991,7 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
             wx.CallAfter(self.initialize_start,page,page.start_token)
             event.Skip()
             return
-        if download_extension(event.GetURL()):
+        if self.is_file(page, event.GetURL()):
             event.Skip()
             return
         page = self.record_navigation(event, page)
@@ -3771,6 +4025,7 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
             # synchronously here pumps window events inside the load callback.
             page.RunScriptAsync(QUICK_NAV)
             self.configure_audio(page)
+            self.configure_letters(page)
             page.load_status = 'Az oldal betöltődött.'
             token = uuid4().hex
             page.overview_token = token
@@ -3781,7 +4036,7 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
         event.Skip()
 
     def finish_overview(self, page, url, token):
-        if self.closing or not page or getattr(page, 'overview_token', None) != token or download_extension(url):
+        if self.closing or not page or getattr(page, 'overview_token', None) != token or self.is_file(page, url):
             return
         if getattr(page, 'certificate_url', '') == url:
             return
@@ -3807,11 +4062,10 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
             self.update_tab_status()
             speak_overview(page.load_status)
             wx.CallLater(200, self.offer_saved_login, page, url)
-            wx.CallLater(250, self.announce_ad_filter, page)
 
     def jump_main(self):
         if not self.current_url:
-            self.SetStatusText('Előbb nyiss meg egy weboldalt.')
+            self.say('Előbb nyiss meg egy weboldalt.')
             return
         self.page.SetFocus()
         try:
@@ -3819,7 +4073,7 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
         except Exception:
             landed = False
         if not landed:
-            self.SetStatusText('Ezen az oldalon nincs ugorható fő tartalom.')
+            self.say('Ezen az oldalon nincs ugorható fő tartalom.')
 
     def on_quick_nav(self, event, page):
         if self.closing: return
@@ -3853,7 +4107,7 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
             event.Skip()
             return
         if isinstance(message, dict) and message.get('download'):
-            self.start_file_download(message.get('download') or '', message.get('name') or '')
+            wx.CallAfter(self.offer_file, page, str(message.get('download') or ''), str(message.get('name') or ''))
             event.Skip()
             return
         sentence = quick_nav_sentence(message)
@@ -3938,18 +4192,21 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
         core = _query(native, IID_WEBVIEW2)
         if not core:
             return
-        if getattr(self, 'ad_core', None):
-            _release(core)
-        else:
-            self.ad_core = core
+        page.ad_core = core
         page.ad_filter = True
         page.blocked_ads = int(getattr(page, 'blocked_ads', 0) or 0)
         patterns = json.dumps({'urls': ad_block_patterns()}, ensure_ascii=False)
-        self._devtools('Network.enable', '{}',
+        self._devtools(page, 'Network.enable', '{}',
                        lambda code, payload: self._block_ad_urls(page, patterns) if code == 0
                        else self._watch_blocked(page, code))
 
-    def _devtools(self, method, params, done):
+    def _drop_ad_core(self, page):
+        core, page.ad_core = getattr(page, 'ad_core', None), None
+        _release(core)
+
+    def _devtools(self, page, method, params, done):
+        if not page or not getattr(page, 'ad_core', None):
+            return
         if not hasattr(self, '_devtools_handlers'):
             self._devtools_handlers = []
         handler = _make_handler(
@@ -3958,22 +4215,25 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
             lambda code, payload: done(int(code), payload or ''),
         )
         self._devtools_handlers.append(handler)
-        _com_call(self.ad_core, 36, HRESULT, [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_void_p],
+        _com_call(page.ad_core, 36, HRESULT, [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_void_p],
                   [method, params, handler])
 
     def _block_ad_urls(self, page, patterns):
         if int(getattr(page, 'ad_filter_ready', 0) or 0):
             return
-        self._devtools('Network.setBlockedURLs', patterns, lambda code, payload: self._watch_blocked(page, code))
+        self._devtools(page, 'Network.setBlockedURLs', patterns, lambda code, payload: self._watch_blocked(page, code))
 
     def _watch_blocked(self, page, code):
+        if self.closing or not page or not getattr(page, 'ad_core', None):
+            return
         if code != 0:
+            self._drop_ad_core(page)
             page.ad_filter = False
             wx.CallAfter(self.announce_ad_failure, page)
             return
         page.ad_filter_ready = True
         receiver = ctypes.c_void_p()
-        if _com_call(self.ad_core, 42, HRESULT, [ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_void_p)],
+        if _com_call(page.ad_core, 42, HRESULT, [ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_void_p)],
                      ['Network.loadingFailed', ctypes.byref(receiver)]) != 0 or not receiver.value:
             return
         handler = _make_handler(
@@ -3997,42 +4257,19 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
         if '"blockedReason"' not in text:
             return
         page.blocked_ads = int(getattr(page, 'blocked_ads', 0) or 0) + 1
-        wx.CallAfter(self.queue_ad_announcement, page)
 
     def announce_ad_failure(self, page):
-        if self.closing or page is not self.page:
+        if self.closing or not page or page is not self.page:
             return
         sentence = 'A hálózati hirdetésszűrés nem indult el.'
         self.SetStatusText(sentence)
         speak_overview(sentence)
 
-    def queue_ad_announcement(self, page):
-        if getattr(page, 'ad_note_pending', False):
-            return
-        page.ad_note_pending = True
-        wx.CallLater(300, self.announce_ad_filter, page)
-
-    def announce_ad_filter(self, page):
-        page.ad_note_pending = False
-        if self.closing or page is not self.page:
-            return
-        if getattr(page, 'certificate_url', '') and page.certificate_url == page.current_url:
-            return
-        if not getattr(page, 'ad_filter_ready', False):
-            wx.CallLater(200, self.announce_ad_filter, page)
-            return
-        count = int(getattr(page, 'blocked_ads', 0) or 0)
-        if getattr(page, 'ad_spoken_count', None) == count:
-            return
-        page.ad_spoken_count = count
-        sentence = ad_filter_sentence(count)
-        self.SetStatusText(sentence)
-        speak_overview(sentence)
-
     def speak_ad_filter(self):
-        count = int(getattr(self.page, 'blocked_ads', 0) or 0)
-        sentence = ad_filter_sentence(count)
-        self.page.ad_spoken_count = count
+        if getattr(self.page, 'ad_filter_ready', False):
+            sentence = ad_filter_sentence(getattr(self.page, 'blocked_ads', 0))
+        else:
+            sentence = 'Ezen a lapon a hirdetésszűrés még nem működik.'
         self.SetStatusText(sentence)
         speak_overview(sentence)
 
@@ -4062,7 +4299,8 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
         try:
             if not self.closing:
                 self.SetStatusText(sentence)
-                speak_overview(sentence)
+                if not reader_running():
+                    speak_overview(sentence)
                 dialog = wx.Dialog(self, title='Engedély', style=wx.DEFAULT_DIALOG_STYLE)
                 layout = wx.BoxSizer(wx.VERTICAL)
                 layout.Add(wx.StaticText(dialog, label=sentence), 0, wx.ALL, 12)
@@ -4089,7 +4327,8 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
 
     def confirm_sentence(self, sentence, title):
         self.SetStatusText(sentence)
-        speak_overview(sentence)
+        if not reader_running():
+            speak_overview(sentence)
         dialog = wx.Dialog(self, title=title, style=wx.DEFAULT_DIALOG_STYLE)
         layout = wx.BoxSizer(wx.VERTICAL)
         layout.Add(wx.StaticText(dialog, label=sentence), 0, wx.ALL, 12)
@@ -4410,6 +4649,35 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
             except RuntimeError:
                 pass
 
+    def page_cookies(self, page, url, done):
+        """Read the cookies the browser would send to this address, then call done once."""
+        native = _native_pointer(page)
+        core = _query(native, IID_WEBVIEW2) if native else None
+        manager = ctypes.c_void_p()
+        if core:
+            try:
+                if _com_call(core, 66, HRESULT, [ctypes.POINTER(ctypes.c_void_p)], [ctypes.byref(manager)]) != 0:
+                    manager = ctypes.c_void_p()
+            finally:
+                _release(core)
+        if not manager.value:
+            done([])
+            return
+
+        def ready(code, cookies):
+            try:
+                rows = _read_cookie_list(cookies, True) if code == 0 else []
+            except Exception:
+                rows = []
+            wx.CallAfter(_release, manager.value)
+            wx.CallAfter(done, rows)
+
+        handler = _make_handler(
+            IID_COOKIE_HANDLER, ctypes.WINFUNCTYPE(HRESULT, ctypes.c_void_p, HRESULT, ctypes.c_void_p), ready)
+        if _com_call(manager.value, 5, HRESULT, [ctypes.c_wchar_p, ctypes.c_void_p], [url, handler]) != 0:
+            _release(manager.value)
+            done([])
+
     def show_cookies(self):
         if not self.current_url:
             self.SetStatusText('Előbb nyiss meg egy weboldalt.')
@@ -4542,21 +4810,50 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
             _release(manager)
 
     def failed(self, event, page):
-        if download_extension(event.GetURL()):
+        if self.is_file(page, event.GetURL()):
             event.Skip()
             return
         if int(event.GetInt()) == int(web.WEBVIEW_NAV_ERR_CERTIFICATE):
             self.announce_certificate(page, event.GetURL())
             event.Skip()
             return
+        cancelled = int(event.GetInt()) == int(web.WEBVIEW_NAV_ERR_USER_CANCELLED)
+        if cancelled and getattr(page, 'open_file_url', '') == event.GetURL():
+            event.Skip()
+            return
         if event.GetURL() in (page.focus_url, page.GetCurrentURL()):
             page.focus_url = None
             page.sound_target = None
-            DIAG.info('navigation error category=%s', event.GetInt())
-            page.load_status = 'Az oldal betöltése nem sikerült.'
-            if page is self.page:
-                self.update_tab_status()
+            page.overview_token = None
+            category = int(event.GetInt())
+            DIAG.info('navigation error category=%s', category)
+            if not self.private and getattr(page, 'recorded_history_url', '') == event.GetURL():
+                history = self.browsing.get('history') or []
+                if history and history[0].get('url') == event.GetURL():
+                    self.browsing['history'] = history[1:]
+                    self.save_browsing_state()
+                page.recorded_history_url = ''
+            if getattr(page, 'stopped', False) or category == int(web.WEBVIEW_NAV_ERR_USER_CANCELLED):
+                event.Skip()
+                return
+            # Edge first reports an unknown failure, retries, then names the reason.
+            page.failure_token = token = uuid4().hex
+            page.load_status = failure_sentence(event.GetURL(), category)
+            unknown = category == int(web.WEBVIEW_NAV_ERR_OTHER)
+            wx.CallLater(4000 if unknown else 300, self.announce_failure, page, token)
         event.Skip()
+
+    def announce_failure(self, page, token):
+        if self.closing or not page or getattr(page, 'failure_token', None) != token:
+            return
+        if page is self.page:
+            self.update_tab_status()
+            # Edge retries on its own; the same failure is spoken once.
+            url, moment = getattr(page, 'failure_spoken', ('', 0))
+            if url == page.current_url and time.monotonic() - moment < 10:
+                return
+            page.failure_spoken = (page.current_url, time.monotonic())
+            speak_overview(page.load_status)
 
     def new_window(self, event, page):
         target = event.GetURL()
@@ -4594,6 +4891,7 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
         if child not in pages or len(pages) == 1:
             return
         opener = child.opener if child is self.page and child.opener in pages else None
+        self._drop_ad_core(child)
         self.tabs.DeletePage(pages.index(child))
         if opener is not None:
             self.select_tab(self.tabs.FindPage(opener), save_address=False)
@@ -4898,7 +5196,7 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
     def step_tiktok_video(self, forward):
         page = self.page
         if urlsplit(page.GetCurrentURL()).hostname not in ('www.tiktok.com', 'tiktok.com'):
-            self.SetStatusText('Előbb nyisd meg a TikTokot.')
+            self.say('Előbb nyisd meg a TikTokot.')
             return
         direction = 'next' if forward else 'previous'
         selector = '[data-e2e="arrow-down"],button[aria-label="Next video"],button[aria-label="Következő videó"]' if forward else '[data-e2e="arrow-up"],button[aria-label="Previous video"],button[aria-label="Előző videó"]'
@@ -5107,11 +5405,11 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
                 return
             if self.activate_macro_control(page, expected=step) is None:
                 return
-        self.SetStatusText('A műveletsor befejeződött.')
+        self.say('A műveletsor befejeződött.')
 
     def reset_download_defaults(self, event):
         self.browsing.pop('download_defaults', None)
-        self.SetStatusText('A következő letöltésnél ismét megadhatod a mappát és a formátumot.')
+        self.say('A következő letöltésnél ismét megadhatod a mappát és a formátumot.')
         self.save_browsing_state()
 
     def choose_download_folder(self, *, once=False, initial=None):
@@ -5191,6 +5489,67 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
             return
         self.start_file_download(info.get('url') or '', info.get('name') or '')
 
+    def offer_file(self, page, url, suggested=''):
+        """Ask before a page starts a download. Pages can send this request on their own."""
+        if self.closing or not page or page is not self.page or getattr(self, 'file_question_open', False):
+            return
+        if not web_url(url):
+            self.announce_download('Ez a cím nem tölthető le.')
+            return
+        self.file_question_open = True
+        try:
+            choice = self.ask_file(url, suggested)
+        finally:
+            self.file_question_open = False
+        if self.closing or not page or page is not self.page:
+            return
+        if choice == 'open':
+            self.open_file(page, url)
+        elif choice == 'save':
+            self.start_file_download(url, suggested)
+        else:
+            page.SetFocus()
+
+    def open_file(self, page, url):
+        page.open_file_url = url
+        page.focus_url = url
+        page.load_status = 'Betöltés…'
+        page.SetFocus()
+        # The refused navigation must finish first, or Edge drops the new one with it.
+        wx.CallLater(250, self.load_filtered, page, url, time.monotonic() + 1.5)
+
+    def ask_file(self, url, suggested=''):
+        name = safe_filename(suggested) if str(suggested or '').strip() else filename_from_url(url)
+        extensions = {name_extension(name), name_extension(urlsplit(url).path)}
+        program = bool(extensions & PROGRAM_EXTENSIONS)
+        viewable = not program and bool(extensions & VIEWABLE_EXTENSIONS)
+        sentence = f'Fájl: {name}. Webhely: {urlsplit(url).hostname}.'
+        if program:
+            sentence += ' Ez program is lehet. Csak akkor töltsd le, ha megbízol a webhelyben.'
+        self.SetStatusText(sentence)
+        if not reader_running():
+            speak_overview(sentence)
+        with wx.Dialog(self, title='Fájl megnyitása vagy letöltése') as dialog:
+            layout = wx.BoxSizer(wx.VERTICAL)
+            layout.Add(wx.StaticText(dialog, label=sentence), 0, wx.ALL, 12)
+            buttons = wx.BoxSizer(wx.HORIZONTAL)
+            view = None
+            if viewable:
+                view = wx.Button(dialog, wx.ID_OPEN, '&Megnyitás')
+                buttons.Add(view, 0, wx.RIGHT, 8)
+                view.Bind(wx.EVT_BUTTON, lambda event: dialog.EndModal(wx.ID_OPEN))
+            save = wx.Button(dialog, wx.ID_SAVE, '&Letöltés')
+            save.Bind(wx.EVT_BUTTON, lambda event: dialog.EndModal(wx.ID_SAVE))
+            buttons.Add(save, 0, wx.RIGHT, 8)
+            cancel = wx.Button(dialog, wx.ID_CANCEL, 'Mé&gse')
+            buttons.Add(cancel, 0)
+            layout.Add(buttons, 0, wx.ALIGN_RIGHT | wx.ALL, 12)
+            dialog.SetSizerAndFit(layout)
+            default = cancel if program else view or save
+            dialog.SetDefaultItem(default)
+            default.SetFocus()
+            return {wx.ID_OPEN: 'open', wx.ID_SAVE: 'save'}.get(dialog.ShowModal())
+
     def start_file_download(self, url, suggested=''):
         """Save an ordinary file. This is separate from the SuperDL media handoff."""
         if not web_url(url):
@@ -5207,24 +5566,44 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
             return
         fallback = safe_filename(suggested) if str(suggested or '').strip() else filename_from_url(url)
         self.file_jobs[key] = f'Fájl – {fallback} – {folder}'
+        expected = bool({name_extension(fallback), download_extension(url)} & set(DOWNLOAD_EXTENSIONS))
+        page = self.page
+        headers = {'User-Agent': 'SuperBrowser'}
+        origin = macro_origin(page.current_url or '')
+        if origin and not (origin.startswith('https:') and url.startswith('http:')):
+            headers['Referer'] = origin + '/'
+        agent = browser_agent(page)
+        if agent and agent.isascii() and agent.isprintable():
+            headers['User-Agent'] = agent
 
-        def work():
+        def work(cookies):
             path = None
             name = fallback
             try:
-                request = urllib.request.Request(url, headers={'User-Agent': 'SuperBrowser'})
-                with urllib.request.urlopen(request, timeout=120) as response:
+                request = urllib.request.Request(url, headers=headers)
+                opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookie_jar(cookies)))
+                with opener.open(request, timeout=120) as response:
+                    kind = response.headers.get_content_type()
+                    if expected and kind in ('text/html', 'application/xhtml+xml'):
+                        raise NotAFile()
                     name = filename_from_header(response.headers.get('Content-Disposition')) or fallback
                     path = unique_file(folder, name)
                     name = path.name
                     wx.CallAfter(self.announce_download, download_start_sentence(name, folder))
+                    length = response.headers.get('Content-Length')
+                    received = 0
                     with path.open('wb') as handle:
                         while True:
                             chunk = response.read(64 * 1024)
                             if not chunk:
                                 break
                             handle.write(chunk)
+                            received += len(chunk)
+                    if length and length.isdecimal() and received != int(length):
+                        raise OSError('incomplete download')
                 wx.CallAfter(self.finish_file_download, key, name, path, '')
+            except NotAFile:
+                wx.CallAfter(self.file_was_page, key, name, page, url)
             except Exception as error:
                 if path is not None:
                     try:
@@ -5234,7 +5613,16 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
                 DIAG.info('file download failed: %s', error.__class__.__name__)
                 wx.CallAfter(self.finish_file_download, key, name, None, download_fail_sentence(name))
 
-        threading.Thread(target=work, daemon=True).start()
+        self.page_cookies(page, url, lambda cookies: threading.Thread(
+            target=work, args=(cookies,), daemon=True).start())
+
+    def file_was_page(self, key, name, page, url):
+        if self.closing:
+            return
+        sentence = f'Nem mentettem el: {name}. A webhely fájl helyett weboldalt küldött. Lehet, hogy be kell lépni.'
+        self.finish_file_download(key, name, None, sentence)
+        if page and page is self.page and self.confirm_sentence('Megnyissam a kapott weboldalt?', 'Weboldal érkezett'):
+            self.open_file(page, url)
 
     def finish_file_download(self, key, name, path, failure):
         if self.closing:
@@ -5531,7 +5919,7 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
         if url and wx.TheClipboard.Open():
             try:
                 if wx.TheClipboard.SetData(wx.TextDataObject(url)):
-                    self.SetStatusText('Az oldal címe a vágólapra került.')
+                    self.say('Az oldal címe a vágólapra került.')
             finally:
                 wx.TheClipboard.Close()
 
@@ -5543,31 +5931,16 @@ def main():
                             encoding='utf-8', level=logging.INFO,
                             format='%(asctime)s %(message)s')
         DIAG.info('browser started')
-    private = os.environ.get('SUPERBROWSER_PRIVATE') == '1'
     app = wx.App(False)
-    private_dir = None
-    if private:
-        name=os.environ.get('SUPERBROWSER_PRIVATE_APP','')
-        if not re.fullmatch(r'SuperBrowserPrivate-[0-9a-f]{32}',name):
-            name='SuperBrowserPrivate-'+uuid4().hex
-        app.SetAppName(name)
-        private_dir = Path(wx.StandardPaths.Get().GetUserLocalDataDir())
-        private_dir.mkdir(parents=True, exist_ok=False)
-    else:
-        # Keep the existing standalone wx profile even if the script is renamed.
-        app.SetAppName('window')
-    DIAG.info('profile=%s', 'private' if private else 'standalone-window')
-    try:
-        if not web.WebView.IsBackendAvailable(web.WebViewBackendEdge):
-            wx.MessageBox('A Microsoft Edge WebView2 futtatókörnyezet szükséges.', 'Super Browser')
-            return
-        target = next((arg for arg in args if web_url(arg)), None)
-        frame = Browser(start_url=target, private=private)
-        frame.Show()
-        app.MainLoop()
-    finally:
-        if private_dir is not None:
-            remove_private_profile(private_dir)
+    # Keep the existing standalone wx profile even if the script is renamed.
+    app.SetAppName('window')
+    if not web.WebView.IsBackendAvailable(web.WebViewBackendEdge):
+        wx.MessageBox('A Microsoft Edge WebView2 futtatókörnyezet szükséges.', 'Super Browser')
+        return
+    target = next((arg for arg in args if web_url(arg)), None)
+    frame = Browser(start_url=target)
+    frame.Show()
+    app.MainLoop()
 
 
 if __name__ == '__main__':
