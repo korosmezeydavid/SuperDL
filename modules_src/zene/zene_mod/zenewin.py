@@ -94,7 +94,7 @@ TALÁLD KI!
 Megszólal pár másodperc egy számból, és rá kell jönnöd, mi az. Szóköz: a
 megfejtés, még egy Szóköz: eltaláltam. Jobbra nyíl: a következő. Balra nyíl:
 hosszabb részlet, eggyel kevesebb pontért. Egy kör tíz feladvány, egy találat
-legfeljebb három pont. A headset gombjaival is játszható: lejátszás, következő,
+legfeljebb három pont. Az egy percnél rövidebb és a negyedóránál hosszabb felvételeket kihagyja. A headset gombjaival is játszható: lejátszás, következő,
 előző. Ha legalább négy számból készült már karaoke, bekapcsolható a nehezített
 játék: ott csak az énekes hangját hallod, zene nélkül.
 

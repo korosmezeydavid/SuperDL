@@ -9,6 +9,7 @@ részletet ad, eggyel kevesebb pontért.
 A játékmenet (`Jatek`) wx nélkül áll, hogy tesztelni lehessen.
 """
 
+import os
 import random
 
 import wx
@@ -17,6 +18,9 @@ FELADVANY = 10
 RESZLET_MP = 8.0
 HOSSZABB_MP = 5.0
 MIN_SZAM = 4
+MAX_HOSSZ_MP = 900.0           # ami hosszabb, az műsor vagy hangoskönyv
+MIN_HOSSZ_MP = 60.0            # ami rövidebb, az csengő, óra, effekt – nem dal
+MIN_MERET = 400_000            # ennyi alatt meg sem kérdezzük a hosszát
 
 HASZNALAT = (
     "Szóköz, vagy a headseten a lejátszás: megfejtés, aztán még egyszer: "
@@ -38,11 +42,27 @@ def ertekeles(pont: int, maximum: int) -> str:
     return "Nulla pont. Ez is teljesítmény, ezt sem tudja mindenki!"
 
 
+def dal_e(ut: str, hossz) -> bool:
+    """Igazi szám-e, vagy csak egy rövid hang (óra, csengő, effekt)?
+
+    Dávid zenemappájában a számok közt több ezer órabemondás is volt. A méret
+    olcsó, ezért az dönt előbb; az ismeretlen hossz (0) maradhat."""
+    try:
+        if os.path.getsize(ut) < MIN_MERET:
+            return False
+    except OSError:
+        return False
+    mp = hossz(ut)
+    return mp <= 0 or MIN_HOSSZ_MP <= mp <= MAX_HOSSZ_MP
+
+
 class Jatek:
     """Egy tízes kör állása. Állapotok: kerdes, megfejtve, vege."""
 
-    def __init__(self, tetelek, veletlen=None):
+    def __init__(self, tetelek, veletlen=None, jo=None):
         self._mind = list(tetelek)
+        self._jo = jo               # csak húzáskor nézzük: a lista ezres is lehet
+        self._megnezve = set()
         self._veletlen = veletlen or random
         self._zsak = []
         self.uj_kor()
@@ -60,10 +80,25 @@ class Jatek:
             self.allapot = "vege"
             return False
         self.sorszam += 1
-        self._huz()
-        return True
+        return self._huz()
 
-    def _huz(self):
+    def ures(self) -> bool:
+        return not self._mind
+
+    def _huz(self) -> bool:
+        """Egy jó feladvány; hamis, ha egy sincs."""
+        while self._mind:
+            self._kivesz()
+            if self._jo is None or id(self.tetel) in self._megnezve:
+                return True
+            if self._jo(self.tetel):
+                self._megnezve.add(id(self.tetel))
+                return True
+            self._mind = [t for t in self._mind if t is not self.tetel]
+        self.allapot = "vege"
+        return False
+
+    def _kivesz(self):
         if not self._zsak:
             self._zsak = list(self._mind)
             self._veletlen.shuffle(self._zsak)
@@ -78,7 +113,7 @@ class Jatek:
     def csere(self):
         """Lejátszhatatlan fájl helyett másik, ugyanazzal a sorszámmal."""
         self._mind = [t for t in self._mind if t is not self.tetel]
-        self._huz()
+        return self._huz()
 
     def van_tetel(self) -> bool:
         return len(self._mind) > 1
@@ -161,7 +196,7 @@ class KvizAblak(wx.Dialog):
         self.SetSizer(v)
         self.Bind(wx.EVT_CHAR_HOOK, self._billentyu)
         self.szoveg.SetFocus()
-        self.jatek = Jatek(self._sima)
+        self.jatek = self._uj_jatek(False)
         wx.CallAfter(self._indul, True)
 
     # ---- időzítés és hang ------------------------------------------------
@@ -198,8 +233,10 @@ class KvizAblak(wx.Dialog):
             self.leall()
             self._kozol("Ezek a fájlok nem játszhatók le.")
             return
-        self.jatek.csere()
-        self._kerdez()
+        if self.jatek.csere():
+            self._kerdez()
+        else:
+            self._nincs_dal()
 
     def leall(self):
         self._lepes += 1
@@ -214,7 +251,7 @@ class KvizAblak(wx.Dialog):
             return
         self.leall()
         enekes = self.nehez.IsChecked()
-        self.jatek = Jatek(self._enekes if enekes else self._sima)
+        self.jatek = self._uj_jatek(enekes)
         elo = "Találd ki, melyik szám ez! "
         if elso:
             elo += ("Lejátszás: megfejtés. Következő: tovább. "
@@ -223,9 +260,22 @@ class KvizAblak(wx.Dialog):
             elo += "Nehezített játék, csak az énekest hallod. "
         self._uj(elo)
 
+    def _uj_jatek(self, enekes):
+        if enekes:
+            return Jatek(self._enekes)
+        return Jatek(self._sima, jo=lambda t: dal_e(t[1], self._hossz))
+
+    def _nincs_dal(self):
+        self.leall()
+        self._kozol("Ebben a listában nem találtam dalt, csak túl "
+                    "rövid vagy túl hosszú felvételeket. Válassz másik zenemappát.")
+
     def _uj(self, elo=""):
         self._p.stop()
         if not self.jatek.kovetkezo():
+            if self.jatek.ures():
+                self._nincs_dal()
+                return
             self.leall()
             self._kozol((elo + self.jatek.zaras()).strip())
             return

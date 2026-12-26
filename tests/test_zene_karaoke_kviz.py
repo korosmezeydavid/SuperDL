@@ -149,6 +149,25 @@ def test_a_rossz_fajl_kiesik():
     assert j.sorszam == 1 and j.tetel != rossz and rossz not in j._mind
 
 
+def test_a_rovid_hangok_kimaradnak(tmp_path):
+    """Dávid zenemappájában több ezer órabemondás volt a dalok közt."""
+    kicsi, rovid, dal = [tmp_path / n for n in ("ora.wav", "r.wav", "d.mp3")]
+    kicsi.write_bytes(b"x" * 1000)
+    for f in (rovid, dal):
+        f.write_bytes(b"x" * KV.MIN_MERET)
+    hossz = {str(rovid): 5.0, str(dal): 200.0}.__getitem__   # a kicsit nem kérdi
+    assert [KV.dal_e(str(f), hossz) for f in (kicsi, rovid, dal)] \
+        == [False, False, True]
+    assert KV.dal_e(str(dal), lambda u: 0.0) and not KV.dal_e(str(dal), lambda u: 6963.0)
+    j = KV.Jatek(range(1000), random.Random(1), jo=lambda n: n % 100 == 0)
+    latott = []
+    while j.kovetkezo():
+        latott.append(j.tetel)
+    assert len(set(latott)) == 10 and all(n % 100 == 0 for n in latott)
+    j = KV.Jatek(range(50), jo=lambda n: False)
+    assert not j.kovetkezo() and j.ures()
+
+
 def test_kezdopont():
     for _ in range(50):
         assert 50 <= KV.kezdopont(200) <= 120
