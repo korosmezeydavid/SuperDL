@@ -1,4 +1,4 @@
-"""Super Browser 0.1.1: ablak nélkül futó tesztek."""
+"""Super Browser: ablak nélkül futó tesztek."""
 import json
 import re
 import urllib.request
@@ -158,3 +158,15 @@ def test_letoltes_a_futo_superdl_lel(monkeypatch, tmp_path):
 def test_kerdes_gombjai_bezarjak_az_ablakot():
     forras = open(b.__file__, encoding='utf-8').read()
     assert forras.count("wx.ID_YES, '&Igen')") == forras.count('answer_buttons(dialog, yes, no)') - 1
+
+
+def test_patria_mp3():
+    link = 'https://anchor.fm/s/186e581c/podcast/play/123/episode.mp3'
+    item = f'<item><title>Diótörő</title><enclosure type="audio/mpeg" length="123" url="{link}"/></item>'
+    def feed(items):
+        return f'<rss><channel>{items}</channel></rss>'.encode()
+    assert b.patria_enclosure(feed(item), ' Diótörő ') == (link, 123)
+    for items in ('', item * 2, item.replace(link, 'https://example.org/a'), item.replace('audio/mpeg', 'text/html')):
+        with pytest.raises(ValueError):
+            b.patria_enclosure(feed(items), 'Diótörő')
+    assert not b.patria_episode(None, 'https://example.org/')

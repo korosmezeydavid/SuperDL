@@ -1592,6 +1592,50 @@ PLAYER_SCAN = r"""(() => {
 })()"""
 
 
+def patria_episode(page, page_url):
+    if urlsplit(page_url).hostname != "patria24.stvr.sk":
+        return ""
+    result = script_json(page, r"""(() => {
+        const frames = Array.from(document.querySelectorAll('article iframe'))
+            .filter(f => /^https:\/\/open\.spotify\.com\/embed\/episode\/[a-zA-Z0-9]+(?:[?#]|$)/.test(f.src));
+        if (frames.length !== 1) return [];
+        return [frames[0].title.replace(/^Spotify Embed:\s*/i, '').trim()];
+    })()""")
+    return result[0] if result else ""
+
+
+def patria_enclosure(xml, title):
+    import xml.etree.ElementTree as ET
+    def key(value):
+        return " ".join(unicodedata.normalize("NFC", value).casefold().split())
+    items = [i for i in ET.fromstring(xml).findall("./channel/item")
+             if title and key(i.findtext("title") or "") == key(title)]
+    if len(items) != 1:
+        raise ValueError("A Pátria adását nem sikerült egyértelműen azonosítani a podcastlistában.")
+    entry = items[0].find("enclosure")
+    if entry is None or entry.get("type") != "audio/mpeg":
+        raise ValueError("Ehhez az adáshoz nincs közzétett MP3.")
+    link = entry.get("url", "")
+    if not link.startswith("https://anchor.fm/s/186e581c/podcast/play/"):
+        raise ValueError("Az adás forrása megváltozott.")
+    return link, int(entry.get("length") or 0)
+
+
+def save_patria_episode(title, folder, cli, cancelled):
+    with urllib.request.urlopen("https://anchor.fm/s/186e581c/podcast/rss", timeout=20) as feed:
+        link, size = patria_enclosure(feed.read(16 * 1024 * 1024), title)
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        path = Path(tmp) / "episode.mp3"
+        with urllib.request.urlopen(link, timeout=30) as response, path.open("xb") as out:
+            while chunk := response.read(128 * 1024):
+                if cancelled():
+                    raise InterruptedError()
+                out.write(chunk)
+        if size and path.stat().st_size != size:
+            raise ValueError("A Pátria hangfájlja hiányosan érkezett meg.")
+        return finish_player_file(path, folder, title, True, cli)
+
+
 def player_rows(page):
     try:
         data=script_json(page,PLAYER_SCAN)
@@ -5841,6 +5885,7 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
 
     def download_media(self, url=None, *, mode='default', retry_scan=True):
         page=self.page
+        rows=[]
         source=None
         page_url=self.current_url
         title = 'Letöltés a SuperDL-lel'
@@ -5906,12 +5951,16 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
                     not urlsplit(src).path.lower().endswith(('.m3u8','.mpd'))):
                     source=r
                     url=src
+        episode = patria_episode(page, page_url) if url is None and not is_tiktok and not rows else ""
+        if episode:
+            url = page_url
+            DIAG.info("F9 embedded podcast: Patria")
         if len(self.media_jobs) >= 3:
             wx.MessageBox('Három letöltés már fut. Várd meg, amíg az egyik befejeződik.', title, parent=self)
             return
         cli = Path.home() / 'AppData' / 'Local' / 'Programs' / 'SuperDL' / 'SuperDL-cli.exe'
         engine = core_downloader()
-        if not engine and not cli.is_file() and not source:
+        if not engine and not cli.is_file() and not source and not episode:
             wx.MessageBox('A SuperDL letöltője nem érhető el. Nyisd meg a böngészőt a SuperDL Eszközök menüjéből.', title, parent=self)
             return
         defaults = self.browsing.get('download_defaults')
@@ -5931,7 +5980,9 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
             video = tiktok_video(url)
             if video:
                 url = video[0]
-        if mode in ('mp3', 'original'):
+        if episode:
+            audio = True
+        elif mode in ('mp3', 'original'):
             audio = mode == 'mp3'
         elif automatic:
             audio = defaults['audio']
@@ -5945,12 +5996,12 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
         if automatic:
             folder = defaults['folder']
         else:
-            selection = self.choose_download_folder(once=mode != 'default',
+            selection = self.choose_download_folder(once=bool(episode) or mode != 'default',
                                                     initial=defaults['folder'] if saved else None)
             if selection is None:
                 return
             folder, remember = selection
-            if remember and mode == 'default':
+            if remember and not episode and mode == 'default':
                 self.browsing['download_defaults'] = {'folder': folder, 'audio': audio}
                 self.save_browsing_state()
         self.last_download_folder = folder
@@ -6041,7 +6092,21 @@ A Beállítások menüben kapcsolhatók a betöltési hangok, a csendes mód és
                 finish('A TikTok nem ad közvetlenül menthető fájlt. Nyisd meg a videó saját oldalát.',False)
                 return
             threading.Thread(target=work_in_core if engine else work, daemon=True).start()
-        if source:
+        def podcast_worker():
+            try:
+                dest = save_patria_episode(episode, folder, cli, lambda: self.closing)
+            except Exception as exc:
+                DIAG.warning("Patria podcast: %s", type(exc).__name__)
+                msg = str(exc) if type(exc) is ValueError else "A Pátria hangfájlját nem sikerült letölteni."
+                wx.CallAfter(finish, msg, False)
+            else:
+                wx.CallAfter(finish, f"A Pátria adása elmentve: {dest}", True)
+
+        if episode:
+            started()
+            self.announce_download("Pátria Rádió. A beágyazott műsor keresése a nyilvános podcastok között.")
+            threading.Thread(target=podcast_worker, daemon=True).start()
+        elif source:
             started()
             self.announce_download(('MP3' if audio else 'Eredeti média') + ' mentése elindult. A lapot hagyd nyitva.')
             DIAG.info('F9 player transfer type=%s', 'blob' if url.startswith('blob:') else 'direct')
