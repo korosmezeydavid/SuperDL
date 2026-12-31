@@ -130,14 +130,14 @@
       "id": "jatekok",
       "name": "Játékok",
       "category": "Játékok",
-      "description": "Super Pong: gép ellen három sportszint közül választhatsz. Játékos szinten lassabb a labda, több idő van ütni, és könnyebben verhető a gép. Az Amatőr a megszokott erősség, néha ívben érkező labdákkal. A Profi gyorsabb, nagy ívekkel és kemény ütésekkel. A szintet az ellenfelek listáján a bal és jobb nyíllal vagy a Beállításokban váltod. A Super Pong az online menü megnyitásakor és a szobához kapcsolódás előtt ellenőrzi a játékszervert. Ha nem éri el, öt másodpercen belül szól. Enterrel újrapróbálhatod, Escape-pel megszakíthatod. Super Pong: online szobában a Ctrl+C kimásolja a szobakódot, várakozáskor a P megismétli. A Saját játékok között megtalálod a Super Pongot és a Super Casinót. A Super Pong sztereó pingpong gépi ellenfelekkel, karrierrel és online párbajjal. A Super Casino asztalai az UNO, a Blackjack, a Póker és a Félkarú rabló. A kaszinóban F6-tal válthatsz a játéklista és a beszédbeállítások között. Külön szabályozhatod a terem és a játék hangerejét. A helyi pókerben lapcsere után tétet tehetsz vagy all-int választhatsz. A Félkarú rablóban írd be a tétet, majd nyomj Entert. Üres Enterrel megismételheted a tétet.",
+      "description": "ÚJ JÁTÉK: SZILVESZTERI ŐRJÁRAT! Hangjáték a petárdázás ellen, az állatokért. Járőr vagy szilveszter éjjelén: füllel követed a huligánokat, és elkapod őket, mielőtt meggyújtanák a petárdát, közben kutyákat és cicákat mentesz. Játszhatsz tíz percet éjfélig, egy rövid próbát, vagy végtelen őrjáratot. Végtelen módban bővül az utca, kinyílik a kocsma, ahol poharak és székek repülnek feléd, banda vehet körbe, a végén pedig a petárdaraktárban, sötétben lopakodva kell elbánnod a nagykereskedővel. Minden legyőzött raktár után duplázódik a baj. Három nehézségi szint, rekordlista, hangbemutató és részletes súgó van benne. Fejhallgatóval játszd! A Saját játékok között találod. Super Pong: gép ellen három sportszint közül választhatsz. Játékos szinten lassabb a labda, több idő van ütni, és könnyebben verhető a gép. Az Amatőr a megszokott erősség, néha ívben érkező labdákkal. A Profi gyorsabb, nagy ívekkel és kemény ütésekkel. A szintet az ellenfelek listáján a bal és jobb nyíllal vagy a Beállításokban váltod. A Super Pong az online menü megnyitásakor és a szobához kapcsolódás előtt ellenőrzi a játékszervert. Ha nem éri el, öt másodpercen belül szól. Enterrel újrapróbálhatod, Escape-pel megszakíthatod. Super Pong: online szobában a Ctrl+C kimásolja a szobakódot, várakozáskor a P megismétli. A Saját játékok között megtalálod a Super Pongot és a Super Casinót. A Super Pong sztereó pingpong gépi ellenfelekkel, karrierrel és online párbajjal. A Super Casino asztalai az UNO, a Blackjack, a Póker és a Félkarú rabló. A kaszinóban F6-tal válthatsz a játéklista és a beszédbeállítások között. Külön szabályozhatod a terem és a játék hangerejét. A helyi pókerben lapcsere után tétet tehetsz vagy all-int választhatsz. A Félkarú rablóban írd be a tétet, majd nyomj Entert. Üres Enterrel megismételheted a tétet.",
       "latest": {
-        "version": "1.20.0",
+        "version": "1.21.0",
         "min_core_api": "1.0",
         "min_core_version": "4.1.0",
-        "url": "https://github.com/korosmezeydavid/SuperDL/releases/download/mod-jatekok-1.20.0/jatekok-1.20.0.zip",
-        "sha256": "2b5f182e61e3326b3ea3d241409cc5bd39f2119529250cc8988a0dafe5e14158",
-        "size": 124709181
+        "url": "https://github.com/korosmezeydavid/SuperDL/releases/download/mod-jatekok-1.21.0/jatekok-1.21.0.zip",
+        "sha256": "95bafa382574fbb8cede7753af7d96a580b60f3ff8d17ca6d6d59d24e2ce8d2b",
+        "size": 153118287
       }
     },
     {
