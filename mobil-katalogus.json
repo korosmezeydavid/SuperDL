@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "platform": "android",
-  "frissitve": "2026-12-31",
+  "frissitve": "2027-01-01",
   "megjegyzes": "A SuperDL mobil (Android) katalógusa. A modulok ADATOK (kérdéssor, szólista, állomáslista, útmutató) — NEM futtatható kód. A motorjuk a SuperDL alkalmazásban van, így új tartalomhoz nem kell új alkalmazás-verzió.",
   "kategoriak": [
     {
@@ -400,6 +400,50 @@
       "leiras": "Nyolc vicces pukihang, az apró szisszenéstől a hosszú recsegésig. Letöltés után a Játékok menü Hangadó kismesterében választható.",
       "meret": 128803,
       "fajl": "modulok/hangado-fingoda.json",
+      "minAlkalmazasVerzio": "1.95.0"
+    },
+    {
+      "id": "hangado-kacagany",
+      "nev": "Kacagány",
+      "kategoria": "jatekok",
+      "tipus": "hangado",
+      "verzio": 1,
+      "leiras": "Tíz kacaj a kuncogástól az ördögi hahotáig.",
+      "meret": 292673,
+      "fajl": "modulok/hangado-kacagany.json",
+      "minAlkalmazasVerzio": "1.95.0"
+    },
+    {
+      "id": "hangado-allatira",
+      "nev": "Állatirádió",
+      "kategoria": "jatekok",
+      "tipus": "hangado",
+      "verzio": 1,
+      "leiras": "Kecske, liba, pulyka, malac, majom és kakas egyetlen zsebbe zárva.",
+      "meret": 170149,
+      "fajl": "modulok/hangado-allatira.json",
+      "minAlkalmazasVerzio": "1.95.0"
+    },
+    {
+      "id": "hangado-bofogator",
+      "nev": "Böfögátor",
+      "kategoria": "jatekok",
+      "tipus": "hangado",
+      "verzio": 1,
+      "leiras": "Mély böfögések, apró buggyanások és egy visszafojtott kuncogás.",
+      "meret": 151046,
+      "fajl": "modulok/hangado-bofogator.json",
+      "minAlkalmazasVerzio": "1.95.0"
+    },
+    {
+      "id": "hangado-katyvasztrofa",
+      "nev": "Katyvasztrófa",
+      "kategoria": "jatekok",
+      "tipus": "hangado",
+      "verzio": 1,
+      "leiras": "Őrült turmix 24 hanggal. Az élő keverést támogató próbaverzióban a telepített témáidból is válogat.",
+      "meret": 579507,
+      "fajl": "modulok/hangado-katyvasztrofa.json",
       "minAlkalmazasVerzio": "1.95.0"
     }
   ]
