@@ -445,6 +445,50 @@
       "meret": 579507,
       "fajl": "modulok/hangado-katyvasztrofa.json",
       "minAlkalmazasVerzio": "1.95.0"
+    },
+    {
+      "id": "hangado-roncsderbi",
+      "nev": "Roncsderbi",
+      "kategoria": "jatekok",
+      "tipus": "hangado",
+      "verzio": 1,
+      "leiras": "Motorbőgés, fékcsikorgás és csattanások. A Hangadó kismesterben választható.",
+      "meret": 126698,
+      "fajl": "modulok/hangado-roncsderbi.json",
+      "minAlkalmazasVerzio": "1.95.0"
+    },
+    {
+      "id": "hangado-kocsmofon",
+      "nev": "Kocsmofon",
+      "kategoria": "jatekok",
+      "tipus": "hangado",
+      "verzio": 1,
+      "leiras": "Korsócsörgés, sörcsapolás és kocsmai zsivaj. A Hangadó kismesterben választható.",
+      "meret": 143628,
+      "fajl": "modulok/hangado-kocsmofon.json",
+      "minAlkalmazasVerzio": "1.95.0"
+    },
+    {
+      "id": "hangado-frasszkarika",
+      "nev": "Frászkarika",
+      "kategoria": "jatekok",
+      "tipus": "hangado",
+      "verzio": 1,
+      "leiras": "Ajtónyikorgás, lánccsörgés és kísértetek. A Hangadó kismesterben választható.",
+      "meret": 191474,
+      "fajl": "modulok/hangado-frasszkarika.json",
+      "minAlkalmazasVerzio": "1.95.0"
+    },
+    {
+      "id": "hangado-szirenarium",
+      "nev": "Szirénárium",
+      "kategoria": "jatekok",
+      "tipus": "hangado",
+      "verzio": 1,
+      "leiras": "Különféle szirénák és riasztók. Csak játékra, mások megijesztése nélkül. A Hangadó kismesterben választható.",
+      "meret": 165615,
+      "fajl": "modulok/hangado-szirenarium.json",
+      "minAlkalmazasVerzio": "1.95.0"
     }
   ]
 }
