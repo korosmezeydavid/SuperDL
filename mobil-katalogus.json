@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "platform": "android",
-  "frissitve": "2026-09-26",
+  "frissitve": "2026-12-31",
   "megjegyzes": "A SuperDL mobil (Android) katalógusa. A modulok ADATOK (kérdéssor, szólista, állomáslista, útmutató) — NEM futtatható kód. A motorjuk a SuperDL alkalmazásban van, így új tartalomhoz nem kell új alkalmazás-verzió.",
   "kategoriak": [
     {
@@ -379,6 +379,28 @@
       "meret": 994919,
       "fajl": "modulok/beszelo-ora-leda.json",
       "minAlkalmazasVerzio": "1.86.0"
+    },
+    {
+      "id": "hangado-trombitator",
+      "nev": "Trombitátor",
+      "kategoria": "jatekok",
+      "tipus": "hangado",
+      "verzio": 1,
+      "leiras": "Tíz hang a hosszú szilveszteri trombitától a kamionkürtig. Letöltés után a Játékok menü Hangadó kismesterében választható.",
+      "meret": 292764,
+      "fajl": "modulok/hangado-trombitator.json",
+      "minAlkalmazasVerzio": "1.95.0"
+    },
+    {
+      "id": "hangado-fingoda",
+      "nev": "Fingoda",
+      "kategoria": "jatekok",
+      "tipus": "hangado",
+      "verzio": 1,
+      "leiras": "Nyolc vicces pukihang, az apró szisszenéstől a hosszú recsegésig. Letöltés után a Játékok menü Hangadó kismesterében választható.",
+      "meret": 128803,
+      "fajl": "modulok/hangado-fingoda.json",
+      "minAlkalmazasVerzio": "1.95.0"
     }
   ]
 }
