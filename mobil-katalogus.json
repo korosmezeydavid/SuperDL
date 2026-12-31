@@ -489,6 +489,83 @@
       "meret": 165615,
       "fajl": "modulok/hangado-szirenarium.json",
       "minAlkalmazasVerzio": "1.95.0"
+    },
+    {
+      "id": "hangado-flexvasarnap",
+      "nev": "Flexvasárnap",
+      "kategoria": "jatekok",
+      "tipus": "hangado",
+      "verzio": 1,
+      "leiras": "A szomszéd vasárnapi szerszámosládája. A Hangadó kismesterben választható.",
+      "meret": 169268,
+      "fajl": "modulok/hangado-flexvasarnap.json",
+      "minAlkalmazasVerzio": "1.95.0"
+    },
+    {
+      "id": "hangado-tapsvihar",
+      "nev": "Tapsolátor",
+      "kategoria": "jatekok",
+      "tipus": "hangado",
+      "verzio": 1,
+      "leiras": "Stadion a zsebedben, tapssal és szurkolással. A Hangadó kismesterben választható.",
+      "meret": 192947,
+      "fajl": "modulok/hangado-tapsvihar.json",
+      "minAlkalmazasVerzio": "1.95.0"
+    },
+    {
+      "id": "hangado-boingmuvek",
+      "nev": "Boingművek",
+      "kategoria": "jatekok",
+      "tipus": "hangado",
+      "verzio": 1,
+      "leiras": "Rajzfilmbe illő rugózás, csúszás és puffanás. A Hangadó kismesterben választható.",
+      "meret": 121351,
+      "fajl": "modulok/hangado-boingmuvek.json",
+      "minAlkalmazasVerzio": "1.95.0"
+    },
+    {
+      "id": "hangado-budifilharmonia",
+      "nev": "Budi Filharmonikusok",
+      "kategoria": "jatekok",
+      "tipus": "hangado",
+      "verzio": 1,
+      "leiras": "Öblítés, bugyborékolás és fürdőszobai kalamajka. A Hangadó kismesterben választható.",
+      "meret": 120754,
+      "fajl": "modulok/hangado-budifilharmonia.json",
+      "minAlkalmazasVerzio": "1.95.0"
+    },
+    {
+      "id": "hangado-urcsetepate",
+      "nev": "Űrcsetepaté",
+      "kategoria": "jatekok",
+      "tipus": "hangado",
+      "verzio": 1,
+      "leiras": "Lézerek, robotok és idegenek a világűrből. A Hangadó kismesterben választható.",
+      "meret": 141163,
+      "fajl": "modulok/hangado-urcsetepate.json",
+      "minAlkalmazasVerzio": "1.95.0"
+    },
+    {
+      "id": "hangado-pokoljaras",
+      "nev": "Pokoljárás",
+      "kategoria": "jatekok",
+      "tipus": "hangado",
+      "verzio": 1,
+      "leiras": "Mennydörgés, szörnyek és fortyogó láva. A Hangadó kismesterben választható.",
+      "meret": 183701,
+      "fajl": "modulok/hangado-pokoljaras.json",
+      "minAlkalmazasVerzio": "1.95.0"
+    },
+    {
+      "id": "hangado-csurdongolo",
+      "nev": "Csűrdöngölő",
+      "kategoria": "jatekok",
+      "tipus": "hangado",
+      "verzio": 1,
+      "leiras": "Ostor, kolomp, lónyerítés és pusztai kurjantás. A Hangadó kismesterben választható.",
+      "meret": 231655,
+      "fajl": "modulok/hangado-csurdongolo.json",
+      "minAlkalmazasVerzio": "1.95.0"
     }
   ]
 }
