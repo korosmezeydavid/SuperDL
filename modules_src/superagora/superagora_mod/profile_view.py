@@ -1,6 +1,7 @@
 """Member profile and explicit social actions from chat messages."""
 import wx
 from . import client
+from .figyelo import KAPCSOLAT
 from .kozos import AgoraDialog, Allapot, allit
 from .members import VALUES
 
@@ -74,6 +75,9 @@ class MemberProfileDialog(AgoraDialog):
                     lines.append(f'{label}: {VALUES.get(value, value) if isinstance(value, str) else value}')
             if len(lines) <= 1:
                 lines.append('A tag nem osztott meg további adatokat.')
+            allapot = 'blocked' if self.relation.get('blockedByMe') else self.relation.get('relation', 'none')
+            if not profile.get('mine') and self.relation.get('status') == 'ok':
+                lines.insert(1, 'Kapcsolat: ' + KAPCSOLAT.get(allapot, KAPCSOLAT['none']))
             self.details.ChangeValue('\n'.join(lines))
             self.status.csendben('Adatlap betöltve.')
             if self.elso:

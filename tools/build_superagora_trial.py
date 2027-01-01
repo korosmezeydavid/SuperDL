@@ -64,7 +64,7 @@ def main():
         assert auth.jwt.algorithms.has_crypto
         from superagora_mod import blog, forum, rooms, direct_messages, members, friends, notifications, own_profile
         assert manifest.version == version and window.GetTitle() == 'Super Agora – A te közösséged!'
-        assert window.sound_enabled.GetLabel() == 'Üzenethangok'
+        assert window.lapok.GetPageCount() == 3
         from superagora_mod.session import SavedSession
         from superdl import store
         session = SavedSession(root)

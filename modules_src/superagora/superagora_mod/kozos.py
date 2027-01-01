@@ -74,29 +74,20 @@ def _kimond(core, szoveg):
 
 
 def mond(ablak, szoveg, mindig=False):
-    if not (szoveg or '').strip() or not (mindig or aktiv(ablak)):
+    if not (szoveg or '').strip():
         return
     szulo, core = ablak, None
     while szulo is not None and core is None:
         core = getattr(szulo, 'core', None)
         szulo = szulo.GetParent()
+
+    def most():
+        # Az aktív ablakot itt nézzük: egy épp bezárt párbeszédpanel után a hívás
+        # pillanatában még egyik ablakunk sem aktív, és az üzenet elveszne.
+        if mindig or (ablak and aktiv(ablak)):
+            _kimond(core, szoveg)
     # A képernyőolvasó a fókuszváltáskor elhallgattatná: kevéssel utána szólunk.
-    wx.CallLater(150, _kimond, core, szoveg)
-
-
-def uj_uzenetek(ablak, uzenetek):
-    """A nyitott beszélgetésbe most érkezett üzenetek felolvasása, időrendben."""
-    idegen = [m for m in uzenetek if not m.get('mine')]
-    if not idegen or not aktiv(ablak, csak_sajat=True):
-        return
-    from . import settings
-    if not settings.load()['read_messages']:
-        return
-    if len(idegen) > 3:
-        mond(ablak, f'{len(idegen)} új üzenet. Az utolsó:')
-        idegen = idegen[-1:]
-    for m in idegen:
-        mond(ablak, f"{m['nickname']}: {m['body']}")
+    wx.CallLater(150, most)
 
 
 class Allapot(wx.StaticText):

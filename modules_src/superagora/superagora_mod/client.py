@@ -242,6 +242,13 @@ def gesture_action(cfg, token, gesture_id, dismiss=False):
     return call(cfg, token, 'agora/gestures:' + name, {'gestureId': gesture_id}, mutation=True)
 
 
+def gestures_mark_all(cfg, token):
+    for _ in range(20):          # a szerver adagokban dolgozik, és szól, ha van még
+        value = call(cfg, token, 'agora/gestures:markAllGesturesRead', {}, mutation=True)
+        if not isinstance(value, dict) or not value.get('more'):
+            return
+
+
 def rooms(cfg, token):
     value = call(cfg, token, 'agora/rooms:listRooms')
     if not isinstance(value, list):
@@ -335,3 +342,38 @@ def notification_counts(cfg, token):
             # A single unavailable endpoint must not suppress other notifications.
             continue
     return counts
+
+
+def relations(cfg, token, blocked=False):
+    """profileId -> {'allapot', 'nev'} minden ismerősre és függő kérelemre."""
+    result = {}
+    for state in ('friend', 'incoming', 'outgoing') + (('blocked',) if blocked else ()):
+        cursor = None
+        for _ in range(4):       # legfeljebb 200 fő állapotonként
+            page = (blocked_members(cfg, token, cursor) if state == 'blocked'
+                    else friend_list(cfg, token, state, cursor))
+            for item in page['page']:
+                if isinstance(item.get('profileId'), str) and item.get('nickname'):
+                    result[item['profileId']] = {'allapot': state, 'nev': item['nickname']}
+            cursor = page.get('continueCursor')
+            if page.get('isDone', True) or not cursor:
+                break
+    return result
+
+
+def notification_details(cfg, token, before, counts):
+    """Names behind the counters. Lists are fetched only when a counter grew (or to seed)."""
+    sources = {'friends': lambda: friend_list(cfg, token, 'incoming'),
+               'rooms': lambda: room_invites(cfg, token),
+               'gestures': lambda: gestures(cfg, token),
+               'messages': lambda: dm_list(cfg, token)}
+    details = {}
+    for name, fetch in sources.items():
+        # A new message in an already unread conversation does not change the counter.
+        if name != 'messages' and counts.get(name, 0) <= before.get(name, 0):
+            continue
+        try:
+            details[name] = fetch()['page']
+        except Exception:
+            continue
+    return details

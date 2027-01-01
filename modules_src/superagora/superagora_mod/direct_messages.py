@@ -2,7 +2,8 @@
 import threading
 import wx
 from . import client
-from .kozos import AgoraDialog, Allapot, FOGLALT, SzovegAblak, aktiv, allit, ido, masol, uj_uzenetek
+from .kozos import AgoraDialog, Allapot, FOGLALT, SzovegAblak, aktiv, allit, ido, masol, mond
+from .esemenyek import hanguzenet, jelez, uj_uzenetek
 
 
 class DirectMessagesDialog(AgoraDialog):
@@ -10,8 +11,10 @@ class DirectMessagesDialog(AgoraDialog):
             'Enter a beszélgetésen: megnyitás. Az új üzenetek maguktól megjönnek, és el is hangzanak.\n'
             'Enter egy üzeneten: a teljes szöveg külön ablakban.\n'
             'Az üzenetmezőben Enter: küldés, Shift+Enter: új sor.\n'
+            'Ctrl+L: a legutolsó üzenet. Ctrl+M: az üzenetmező.\n'
             'Escape a beszélgetésből: vissza a beszélgetések listájára. Onnan Escape: bezárás.')
     can_send = False
+    kategoria = 'privat'
 
     def __init__(self, parent, cfg, get_token, play_sound, profile_id=None):
         super().__init__(parent, title='Super Agora – privát üzenetek', size=(760, 680))
@@ -238,13 +241,46 @@ class DirectMessagesDialog(AgoraDialog):
                 self.cursor, self.done = page['continueCursor'], page['isDone']
         if updated != self.threads:
             self.threads = updated
-            self.list.Set([f"{x.get('nickname', '')}{' – olvasatlan' if x.get('unread') else ''}" for x in updated])
+            self.list.Set([self._sor(x) for x in updated])
             new_index = next((i for i, x in enumerate(updated) if x.get('threadId') == selected), 0 if updated else -1)
             if new_index >= 0:
                 self.list.SetSelection(new_index)
             if focus and wx.Window.FindFocus() != focus:
                 focus.SetFocus()
         self.inbox_initialized = True
+
+    @staticmethod
+    def _sor(item):
+        mikor = f" – {ido(item['lastAt'])}" if item.get('lastAt') else ''
+        return f"{item.get('nickname') or 'Nem elérhető tag'} – {'olvasatlan' if item.get('unread') else 'olvasott'}{mikor}"
+
+    def _legutolso(self):
+        """Nyilazás nélkül a beszélgetés végére."""
+        if not self.messages:
+            self.status.SetLabel('Nyiss meg egy beszélgetést.' if not self.thread_id else 'Itt még nincs üzenet.')
+            return
+        utolso = self.history.GetCount() - 1
+        itt_all = self.history.HasFocus() and self.history.GetSelection() == utolso
+        self.history.SetSelection(utolso)
+        self._select_message(None)
+        self.history.SetFocus()
+        if itt_all:                # a képernyőolvasó ilyenkor magától nem szólna
+            mond(self, self.history.GetString(utolso))
+
+    def _irjunk(self):
+        if self.draft.IsThisEnabled():
+            self.draft.SetFocus()
+        else:
+            self.status.SetLabel('Itt most nem lehet írni. Előbb nyiss meg egy beszélgetést.')
+
+    def _key(self, event):
+        betu = event.GetKeyCode() if event.ControlDown() and not event.AltDown() else None
+        if betu == ord('L'):
+            self._legutolso()
+        elif betu == ord('M'):
+            self._irjunk()
+        else:
+            super()._key(event)
 
     def _select_thread(self, event):
         if self.busy:
@@ -354,7 +390,7 @@ class DirectMessagesDialog(AgoraDialog):
 
     @staticmethod
     def _message_label(message):
-        body = ' '.join(message['body'].splitlines())
+        body = 'hangüzenet' if hanguzenet(message) else ' '.join(message['body'].splitlines())
         return f"{message['nickname']}{' (Te)' if message['mine'] else ''}: {body} – {ido(message['sentAt'])}"
 
     def _mark_read(self, event):
@@ -406,15 +442,16 @@ class DirectMessagesDialog(AgoraDialog):
             inbox, history = result
             previous = {item.get('threadId'): item for item in self.threads}
             if self.inbox_initialized:
-                new_elsewhere = any(
+                new_elsewhere = [item.get('nickname') or 'nem elérhető tag' for item in inbox['page'] if
                     item.get('unread') and item.get('threadId') != thread_id and
                     (item.get('threadId') not in previous or
                      not previous[item.get('threadId')].get('unread') or
-                     item.get('lastAt') != previous[item.get('threadId')].get('lastAt'))
-                    for item in inbox['page'])
+                     item.get('lastAt') != previous[item.get('threadId')].get('lastAt'))]
                 if new_elsewhere:
                     self.play_sound(True)
-                    self.status.SetLabel('Új privát üzenet érkezett egy másik beszélgetésben.')
+                    szoveg = 'Új privát üzenet egy másik beszélgetésben: ' + ', '.join(new_elsewhere) + '.'
+                    self.status.csendben(szoveg)
+                    jelez(self, 'privat', szoveg, hanggal=False)
             self._update_inbox(inbox)
             if history and thread_id == self.thread_id:
                 self._apply_polled_history(*history)
@@ -436,7 +473,7 @@ class DirectMessagesDialog(AgoraDialog):
             if item.get('threadId') == thread_id and item.get('unread') and thread_id in self.olvasva:
                 self.threads[i] = {**item, 'unread': False}
                 kijelolt = self.list.GetSelection()
-                self.list.SetString(i, str(item.get('nickname', '')))
+                self.list.SetString(i, self._sor(self.threads[i]))
                 self.list.SetSelection(kijelolt)
 
     def _jelez_ujakat(self, incoming):
@@ -445,7 +482,7 @@ class DirectMessagesDialog(AgoraDialog):
         ujak = [m for m in reversed(incoming) if not m['mine'] and m['id'] not in ismert]
         if ujak:
             self.play_sound(True)
-            uj_uzenetek(self, ujak)
+            uj_uzenetek(self, ujak, self.kategoria, hanggal=False)
 
     def _merge_latest(self, page):
         # Newest first. Replace the covered range, keeping only older loaded pages.

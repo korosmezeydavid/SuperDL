@@ -27,6 +27,9 @@ class NotificationsDialog(AgoraDialog):
         self.mark = wx.Button(panel, label='&Olvasottnak jelölés')
         self.mark.Bind(wx.EVT_BUTTON, lambda e: self._action(False))
         box.Add(self.mark, 0, wx.ALL, 8)
+        self.mark_all = wx.Button(panel, label='Ö&sszes olvasottnak jelölése')
+        self.mark_all.Bind(wx.EVT_BUTTON, lambda e: self._mind_olvasott())
+        box.Add(self.mark_all, 0, wx.ALL, 8)
         self.dismiss = wx.Button(panel, label='Értesítés &eltávolítása')
         self.dismiss.Bind(wx.EVT_BUTTON, lambda e: self._action(True))
         box.Add(self.dismiss, 0, wx.ALL, 8)
@@ -44,6 +47,7 @@ class NotificationsDialog(AgoraDialog):
     def _controls(self):
         allit(self.more, not self.done, self.list)
         allit(self.mark, self.items, self.list)
+        allit(self.mark_all, any(not item.get('read') for item in self.items), self.list)
         allit(self.dismiss, self.items, self.list)
 
     def _key(self, event):
@@ -62,6 +66,7 @@ class NotificationsDialog(AgoraDialog):
     def _menu_tetelek(self, lista):
         van = 0 <= self.list.GetSelection() < len(self.items)
         return [('Olvasottnak jelölés', lambda: self._action(False), van),
+                ('Összes olvasottnak jelölése', self._mind_olvasott, self.mark_all.IsThisEnabled()),
                 ('Eltávolítás', lambda: self._action(True), van)]
 
     def _load(self, append):
@@ -73,10 +78,16 @@ class NotificationsDialog(AgoraDialog):
             def label(item):
                 person = item.get('senderNickname') or 'Nem elérhető tag'
                 gesture = 'pacsit dobott' if item.get('kind') == 'highFive' else 'puszit küldött'
-                return f"{person} {gesture} – {ido(item.get('at', ''))}{'' if item.get('read') else ' – olvasatlan'}"
+                return f"{person} {gesture} – {ido(item.get('at', ''))}{' – olvasott' if item.get('read') else ' – olvasatlan'}"
             lista_tolt(self.list, [label(item) for item in self.items], previous)
             self.status.SetLabel(f'{len(self.items)} értesítés.' if self.items else 'Nincs értesítésed.')
         self._run(lambda token: client.gestures(self.cfg, token, cursor), done, reading=True)
+
+    def _mind_olvasott(self):
+        def done(result):
+            self.status.SetLabel('Minden értesítés olvasott.')
+            wx.CallAfter(self._load, False)
+        self._run(lambda token: client.gestures_mark_all(self.cfg, token), done)
 
     def _action(self, dismiss):
         index = self.list.GetSelection()

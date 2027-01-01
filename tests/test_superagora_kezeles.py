@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 import pytest
 import wx
 
-from modules_src.superagora.superagora_mod import auth, client, kozos
+from modules_src.superagora.superagora_mod import auth, client, esemenyek, figyelo, kozos, settings, tisztitas
 from modules_src.superagora.superagora_mod.blog import BlogDialog
 from modules_src.superagora.superagora_mod.direct_messages import DirectMessagesDialog
 from modules_src.superagora.superagora_mod.forum import ForumDialog
@@ -38,6 +38,11 @@ def keret(app, tmp_path):
             yield k
         finally:
             k.Close()
+
+
+def beallitas(hatterben=False, **modok):
+    alap = {k: 0 for k in settings.KATEGORIAK}
+    return patch.object(settings, 'load', return_value={'ertesitesek': {**alap, **modok}, 'hatterben': hatterben})
 
 
 def nyit(osztaly, *args):
@@ -102,7 +107,9 @@ def test_foablak_nevek_betuk_es_nezet(keret, bent):
         keret.tokens = {'id_token': 'x'}
         keret._controls()
     assert nevtelenek(keret) == []
-    b = betuk(keret) + ['a', 'g']       # az Agora és az Ugrás menü betűje
+    sav = keret.GetMenuBar()
+    menuk = [sav.GetMenuLabel(i) for i in range(sav.GetMenuCount())]
+    b = betuk(keret) + [m[m.index('&') + 1].lower() for m in menuk]
     assert len(b) == len(set(b)), b
     assert keret.login_button.IsShown() is not bent
     assert keret.history_list.IsShown() is bent
@@ -320,10 +327,12 @@ def test_bongeszo_lapja_magyarul_szol_es_a_kapu_kizarolagos():
 def test_hosszu_uzenetsor_csak_az_utolsot_mondja(app):
     k = wx.Frame(None)
     ujak = [{'mine': False, 'nickname': 'A', 'body': str(i)} for i in range(5)]
-    with patch.object(kozos, 'aktiv', return_value=True), patch.object(kozos, 'mond') as mond, \
-            patch('modules_src.superagora.superagora_mod.settings.load', return_value={'read_messages': True}):
-        kozos.uj_uzenetek(k, ujak)
-    assert [h.args[1] for h in mond.call_args_list] == ['5 új üzenet. Az utolsó:', 'A: 4']
+    with beallitas(kozos=1), patch.object(esemenyek, 'aktiv', return_value=True), \
+            patch.object(esemenyek, 'mond') as mond:
+        esemenyek.NAPLO.clear()
+        esemenyek.uj_uzenetek(k, ujak, 'kozos')
+    assert [h.args[1] for h in mond.call_args_list] == ['5 új üzenet. Az utolsó: A: 4']
+    assert len(esemenyek.NAPLO) == 5
     k.Destroy()
 
 
@@ -424,7 +433,7 @@ def test_megnyitott_beszelgetes_magatol_olvasott(app):
             jel.assert_not_called()
             d._select_thread(None)
             jel.assert_called_once_with({}, 'x', 't', '2026-12-26T10:00:00Z')
-            assert d.list.GetString(0) == 'Géza'
+            assert d.list.GetString(0) == 'Géza – olvasott'
             uj = dict(uzenet, id='2', sentAt='2026-12-26T11:00:00Z')
             elozmeny.return_value = oldal([uj, uzenet])
             with patch('modules_src.superagora.superagora_mod.direct_messages.aktiv', return_value=False):
@@ -438,3 +447,155 @@ def test_megnyitott_beszelgetes_magatol_olvasott(app):
             d.closed = True
             d.timer.Stop()
             d.Destroy()
+
+
+def uz(i, nev='Géza', body='Szia', mine=False, **tobb):
+    return dict(id=str(i), nickname=nev, body=body, mine=mine, sentAt='2026-12-26T10:00:00Z', **tobb)
+
+
+def frissit(keret, uzenetek, nev='Dávid'):
+    szal, utana = azonnal()
+    with szal, utana, patch.object(client, 'profile', return_value={'nickname': nev}) as profil, \
+            patch.object(client, 'history', return_value=uzenetek):
+        keret._auto_refresh(None)
+        keret.refresh_timer.Stop()
+    return profil
+
+
+@pytest.fixture
+def bent(keret):
+    keret.tokens = {'id_token': 'x'}
+    keret.elrejtett.betolt('sub')
+    keret._controls()
+    frissit(keret, [uz(1), uz(2, 'Barbi'), uz(3, 'Dávid', 'én', True)])
+    return keret
+
+
+def test_ertesites_fajtankent_es_csend():
+    k = Mock()
+    with beallitas(gesztus=3, privat=2, kozos=1), patch.object(esemenyek, 'aktiv', return_value=True), \
+            patch.object(esemenyek, 'mond') as mond, patch.object(esemenyek, 'hang') as hang:
+        esemenyek.NAPLO.clear()
+        for fajta in ('gesztus', 'privat', 'kozos', 'ismeros'):
+            esemenyek.jelez(k, fajta, fajta)
+        assert [h.args[1] for h in mond.call_args_list] == ['gesztus', 'kozos']
+        assert [h.args[0] for h in hang.call_args_list] == ['gesztus', 'privat']
+        with patch.object(esemenyek, 'csend', True):
+            esemenyek.jelez(k, 'gesztus', 'elnémítva')
+        assert mond.call_count == hang.call_count == 2
+        assert len(esemenyek.NAPLO) == 5 and 'elnémítva' in esemenyek.naplo_szoveg().splitlines()[0]
+
+
+def test_hatterben_csak_kulon_keresre_beszel():
+    for hatterben in (False, True):
+        with beallitas(hatterben, privat=1), patch.object(esemenyek, 'aktiv', return_value=False), \
+                patch.object(esemenyek, 'mond') as mond:
+            esemenyek.jelez(Mock(), 'privat', 'x')
+            assert mond.called is hatterben
+
+
+def test_megszolitas_kulon_fajta(bent):
+    with patch('modules_src.superagora.superagora_mod.window.jelez') as jelez, \
+            patch.object(esemenyek, 'uj_uzenetek') as tobbi:
+        frissit(bent, bent.nyers_uzenetek + [uz(4, body='@dávid jössz?'), uz(5, body='Dávidék is jönnek')])
+    assert jelez.call_args.args[1:] == ('valasz', 'Neked szól. Géza: @dávid jössz?')
+    assert [m['id'] for m in tobbi.call_args.args[1]] == ['5']
+
+
+def test_ugras_az_utolsora_es_valasz_masik_laprol(bent):
+    bent.history_list.SetSelection(0)
+    bent.lapok.ChangeSelection(1)
+    bent._legutolso()
+    assert bent.lapok.GetSelection() == 0 and bent.history_list.GetSelection() == 2
+    bent.draft.ChangeValue('félkész')
+    bent._valasz()                       # a kijelölt a sajátod: az utolsó idegennek szól
+    assert bent.draft.GetValue() == '@Barbi félkész'
+    bent._valasz()
+    assert bent.draft.GetValue() == '@Barbi félkész'
+    bent.history_list.SetSelection(0)
+    bent._valasz()
+    assert bent.draft.GetValue().startswith('@Géza ')
+
+
+def test_tisztitas_helyben_hanguzenet_nelkul_es_visszahozas(bent, tmp_path):
+    frissit(bent, bent.nyers_uzenetek + [uz(4, body='', kind='voice')])
+    assert 'hangüzenet' in bent.history_list.GetString(3)
+
+    def igen(dialog):
+        assert 'visszahozhatod' in dialog.GetChildren()[0].GetLabel().replace('\n', ' ')
+        assert dialog.hang_marad.GetValue()
+        return wx.ID_OK
+    with patch.object(tisztitas.TisztitasDialog, 'ShowModal', igen), patch.object(client, 'call') as szerver:
+        bent._tisztit()
+        szerver.assert_not_called()
+    assert [m['id'] for m in bent.messages] == ['4']
+    with patch.object(esemenyek, 'uj_uzenetek') as ujak:
+        frissit(bent, bent.nyers_uzenetek + [uz(5)])
+        assert [m['id'] for m in ujak.call_args.args[1]] == ['5']    # az elrejtett nem „új”
+    assert [m['id'] for m in bent.messages] == ['4', '5']
+    lemez = (tmp_path / 'superagora-elrejtett.json').read_text(encoding='utf-8')
+    assert 'Szia' not in lemez and 'Géza' not in lemez and '"sub"' not in lemez
+    masik = tisztitas.Elrejtett()
+    masik.betolt('masik-fiok')
+    assert not masik.azonositok
+    masik.betolt('sub')
+    assert masik.azonositok == {'1', '2', '3'}
+    bent._visszahoz()
+    assert len(bent.messages) == 5
+
+
+def test_tisztitas_megse_es_irashiba_semmit_nem_valtoztat(bent):
+    with patch.object(tisztitas.TisztitasDialog, 'ShowModal', return_value=wx.ID_CANCEL):
+        bent._tisztit()
+    assert len(bent.messages) == 3
+    with patch.object(tisztitas.TisztitasDialog, 'ShowModal', return_value=wx.ID_OK), \
+            patch('superdl.store.save_json', side_effect=OSError()):
+        bent._tisztit()
+    assert len(bent.messages) == 3 and 'nem sikerült' in bent.status.GetValue()
+
+
+def test_sajat_nevet_csak_percenkent_kerdezzuk(bent):
+    assert sum(frissit(bent, bent.nyers_uzenetek).called for _ in range(24)) == 2
+
+
+def test_kapcsolat_valtozasok():
+    regi = {'a': {'allapot': 'outgoing', 'nev': 'Anna'}, 'b': {'allapot': 'friend', 'nev': 'Béla'},
+            'c': {'allapot': 'friend', 'nev': 'Cili'}, 'd': {'allapot': 'incoming', 'nev': 'Dani'}}
+    uj = {'a': {'allapot': 'friend', 'nev': 'Anna'}, 'b': {'allapot': 'friend', 'nev': 'Béci'},
+          'd': {'allapot': 'friend', 'nev': 'Dani'}}
+    assert figyelo.kapcsolat_esemenyek(regi, uj) == [
+        ('ismeros', 'Anna elfogadta az ismerőskérésedet.'), ('profil', 'Béla új beceneve: Béci.')]
+
+
+def test_bemutatkozas_valtozasa_csak_masodszorra_szol(keret):
+    with patch('modules_src.superagora.superagora_mod.window.jelez') as jelez:
+        for szoveg in ('egy', 'egy', 'kettő'):
+            keret._kapcsolat_valtozas(None, 'p', {'status': 'ok', 'nickname': 'Géza', 'about': szoveg})
+        jelez.assert_called_once_with(keret, 'profil', 'Géza átírta a bemutatkozását.')
+
+
+def test_tagok_mellett_ott_a_kapcsolat(app):
+    tagok = [{'profileId': p, 'nickname': n} for p, n in (('a', 'Anna'), ('b', 'Béla'), ('c', 'Cili'))]
+    szal, utana = azonnal()
+    lap = {'page': tagok, 'isDone': True, 'continueCursor': None}
+    with szal, utana, patch.object(client, 'list_members', return_value=lap), \
+            patch.object(client, 'relations', side_effect=[
+                {'a': {'allapot': 'friend', 'nev': 'Anna'}, 'b': {'allapot': 'outgoing', 'nev': 'Béla'}}, OSError()]):
+        d = MembersDialog(None, {}, lambda: 'x')
+        try:
+            assert list(d.list.GetStrings()) == ['Anna – ismerős', 'Béla – kérelem elküldve', 'Cili – még nem ismerős']
+            assert dict((t[0], t[2]) for t in d._menu_tetelek(d.list))['Ismerősnek jelölés…'] is False
+            d._load(False)              # ha a kapcsolatok nem jönnek meg, nem állítunk semmit
+            assert list(d.list.GetStrings()) == ['Anna', 'Béla', 'Cili']
+        finally:
+            d.closed = True
+            d.Destroy()
+
+
+def test_ertesitesi_reszleteket_csak_novekedeskor_kerunk():
+    lap = {'page': []}
+    with patch.object(client, 'friend_list', return_value=lap) as ismeros, \
+            patch.object(client, 'gestures', side_effect=OSError()), patch.object(client, 'dm_list', return_value=lap):
+        kapott = client.notification_details({}, 't', {'friends': 2, 'gestures': 0}, {'friends': 2, 'gestures': 1})
+    ismeros.assert_not_called()
+    assert set(kapott) == {'messages'}

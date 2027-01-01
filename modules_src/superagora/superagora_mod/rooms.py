@@ -228,8 +228,10 @@ class RoomsDialog(DirectMessagesDialog):
             'Enter a szobán: belépés. Shift+F10 a szobán: szerkesztés, meghívás, tagok, kilépés.\n'
             'Enter egy üzeneten: a teljes szöveg külön ablakban.\n'
             'Az üzenetmezőben Enter: küldés, Shift+Enter: új sor.\n'
+            'Ctrl+L: a legutolsó üzenet. Ctrl+M: az üzenetmező.\n'
             'Escape a szobából: vissza a szobák listájára. Onnan Escape: bezárás.')
 
+    kategoria = 'szoba'
     uj_szoba_piszkozat = None
     most_letrejott = None
 
@@ -274,6 +276,11 @@ class RoomsDialog(DirectMessagesDialog):
             tetelek += [(felirat.replace('&', ''), lambda m=muvelet: m(None), True)
                         for felirat, muvelet in self.szoba_muveletek]
         return tetelek
+
+    @staticmethod
+    def _sor(item):
+        jelzok = [szo for szo, igaz in (('saját', item.get('isOwner')), ('privát', item.get('visibility') == 'private')) if igaz]
+        return item['nickname'] + (' – ' + ', '.join(jelzok) if jelzok else '')
 
     @staticmethod
     def _convert(room):

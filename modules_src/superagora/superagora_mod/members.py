@@ -1,6 +1,7 @@
 """Accessible, read-only member directory for the Windows Agora client."""
 import wx
 from . import client
+from .figyelo import KAPCSOLAT
 from .kozos import AgoraDialog, Allapot, allit, lista_tolt
 
 VALUES = {
@@ -27,6 +28,7 @@ class MembersDialog(AgoraDialog):
         self.cfg, self.get_token = cfg, get_token
         self.items, self.cursor, self.finished = [], None, True
         self.keresett = False
+        self.kapcsolatok = None
         panel = wx.Panel(self)
         box = wx.BoxSizer(wx.VERTICAL)
         box.Add(wx.StaticText(panel, label='Keresés becenévre; üresen az összes tag böngészhető:'), 0, wx.ALL, 8)
@@ -98,10 +100,24 @@ class MembersDialog(AgoraDialog):
     def _frissit(self):
         self._load(False)
 
+    def _allapot(self, item):
+        """Ismeretlen (le nem kérdezett) állapotnál None: olyat nem állítunk."""
+        if item['nickname'] == getattr(self.GetParent(), 'current_nickname', None):
+            return 'mine'
+        if self.kapcsolatok is None:
+            return None
+        return self.kapcsolatok.get(item['profileId'], {}).get('allapot', 'none')
+
+    def _sor(self, item):
+        allapot = self._allapot(item)
+        return item['nickname'] + (' – ' + KAPCSOLAT[allapot] if allapot else '')
+
     def _menu_tetelek(self, lista):
-        van = 0 <= self.list.GetSelection() < len(self.items)
+        index = self.list.GetSelection()
+        van = 0 <= index < len(self.items)
+        jelolheto = van and self._allapot(self.items[index]) in (None, 'none')
         return [('Adatlap megnyitása', lambda: self._profile(None), van),
-                ('Ismerősnek jelölés…', lambda: self._request(None), van),
+                ('Ismerősnek jelölés…', lambda: self._request(None), jelolheto),
                 ('Pacsi küldése', lambda: self._gesture('highFive'), van),
                 ('Puszi küldése', lambda: self._gesture('kiss'), van)]
 
@@ -120,13 +136,17 @@ class MembersDialog(AgoraDialog):
         term, cursor = self.search.GetValue().strip(), self.cursor if append else None
         self.status.SetLabel('Tagok betöltése…')
         def action(token):
-            if term:
-                return {'page': client.search_members(self.cfg, token, term), 'isDone': True, 'continueCursor': None}
-            return client.list_members(self.cfg, token, cursor)
-        def done(page):
+            page = ({'page': client.search_members(self.cfg, token, term), 'isDone': True, 'continueCursor': None}
+                    if term else client.list_members(self.cfg, token, cursor))
+            try:
+                return page, client.relations(self.cfg, token, blocked=True)
+            except Exception:
+                return page, None       # a taglista kapcsolatok nélkül is használható
+        def done(result):
+            page, self.kapcsolatok = result
             self.items = (self.items if append else []) + page['page']
             self.cursor, self.finished = page['continueCursor'], page['isDone']
-            lista_tolt(self.list, [item['nickname'] for item in self.items],
+            lista_tolt(self.list, [self._sor(item) for item in self.items],
                        self.list.GetSelection() if append else 0)
             if self.keresett and self.items:
                 self.list.SetFocus()      # keresés után rögtön a találatokon
@@ -174,7 +194,10 @@ class MembersDialog(AgoraDialog):
             return
         self.status.SetLabel('Kérés küldése…')
         def done(result):
-            self.status.SetLabel('Ismerőskérés elküldve. Az állapotot az ismerőslistában ellenőrizheted.')
+            if self.kapcsolatok is not None and self._allapot(item) == 'none':
+                self.kapcsolatok[item['profileId']] = {'allapot': 'outgoing', 'nev': item['nickname']}
+                lista_tolt(self.list, [self._sor(x) for x in self.items], index)
+            self.status.SetLabel('Ismerőskérés elküldve: ' + item['nickname'] + '.')
         self._run(lambda token: client.friend_request(self.cfg, token, item['profileId'], note), done)
 
     def _gesture(self, kind):
