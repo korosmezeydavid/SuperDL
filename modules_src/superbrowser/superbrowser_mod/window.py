@@ -3098,7 +3098,7 @@ class Browser(wx.Frame):
             ('&Eszközök', (
                 ('Weboldal mentése képként…\tCtrl+F11', self.capture.photo),
                 ('Weboldal videófelvételének indítása vagy leállítása\tCtrl+F12', self.capture.toggle),
-                ('Itt akadtam el – jelölés a videón\tCtrl+Shift+F11', self.capture.mark),
+                ('Itt akadtam el – megjegyzés a videón…\tCtrl+Shift+F11', self.capture.mark),
                 ('Felvétel állapota és legutóbbi mentés\tCtrl+Shift+F12', self.capture.status),
                 ('Képek és videók mappájának megnyitása', self.capture.open_folder),
                 ('Letöltések…\tCtrl+J', self.show_downloads),
@@ -3958,7 +3958,8 @@ A futó állapot a letöltőfolyamatot jelzi. A letöltés sikerét vagy hibáj�
 
 Képernyőkép és videó
 Ctrl+F11: a weboldal aktuálisan látható része vagy a teljes betöltött weboldal PNG, JPG vagy JPEG formátumban, a webhely saját mappájában, az oldal címével.
-Ctrl+Shift+F11: az „Itt akadtam el” felirat három másodpercig látható a videón.
+Ctrl+Shift+F11: a felvétel szünetel, amíg leírod a hibát. Ctrl+Enter: hozzáadás. Escape: mégse. Szöveg nélkül is jelölhetsz.
+A számozott hibapontok a videóba és a mellette azonos néven mentett TXT-jegyzőkönyvbe kerülnek.
 Ctrl+F12: néma MP4 indítása jóváhagyással, újra megnyomva leállítás. A lapon látszó adatok is rákerülnek.
 A videón sárga keret jelöli a webes fókuszt, piros kör a kattintást, felirat a navigációs billentyűket.
 A képernyőolvasó virtuális kurzora nem mindig mozgatja a webes fókuszt. Lapváltás vagy másik webhely megnyitása leállítja a videót.

@@ -1,10 +1,10 @@
 {
   "id": "superbrowser",
   "name": "Super Browser",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "entry": "superbrowser_mod",
   "category": "Eszközök",
-  "description": "Ctrl+F11 – a látható rész vagy a teljes betöltött weboldal mentése PNG, JPG vagy JPEG formátumban. Ctrl+F12 – néma MP4-felvétel indítása és leállítása. Ctrl+Shift+F11 – „Itt akadtam el” jelölés. Ctrl+Shift+F12 – állapot és legutóbbi mentés. Próbaverzió.",
+  "description": "Felvétel közben a Ctrl+Shift+F11 megállítja a rögzítést a megjegyzés beírásáig. Ctrl+Enter – hozzáadás, Escape – mégse. A számozott hibapontok időbélyeggel kerülnek a videóra és a mellette mentett TXT-jegyzőkönyvbe. Próbaverzió.",
   "min_core_api": "1.0",
   "min_core_version": "4.6.35",
   "requires_tools": [],

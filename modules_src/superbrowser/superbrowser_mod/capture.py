@@ -213,20 +213,131 @@ def annotate(data, state, size):
 FPS = 10
 
 
+def stamp(ticks):
+    seconds, tenth = divmod(ticks, FPS)
+    minutes, seconds = divmod(seconds, 60)
+    return f'{minutes:02d}:{seconds:02d},{tenth}'
+
+
+class NoteDialog(wx.Dialog):
+    def __init__(self, parent):
+        super().__init__(parent, title='Itt akadtam el – diagnosztikai megjegyzés',
+                         style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+        box = wx.BoxSizer(wx.VERTICAL)
+        for label in ('A felvétel szünetel. A leírás a videóra és a jegyzőkönyvbe is bekerül.',
+                      'Ctrl+Enter – hozzáadás. Escape – mégse. Ne írj be személyes adatot.',
+                      'A hiba &leírása'):
+            box.Add(wx.StaticText(self, label=label), 0, wx.ALL, 7)
+        self.text = wx.TextCtrl(self, style=wx.TE_MULTILINE, size=(500,150), name='A hiba leírása')
+        self.text.SetMaxLength(1000)
+        box.Add(self.text, 1, wx.EXPAND | wx.ALL, 7)
+        buttons = wx.BoxSizer(wx.HORIZONTAL)
+        for key,label in ((wx.ID_OK,'&Megjegyzés hozzáadása'),(wx.ID_APPLY,'&Jelölés szöveg nélkül'),
+                          (wx.ID_CANCEL,'Mé&gse')):
+            btn = wx.Button(self, key, label)
+            btn.Bind(wx.EVT_BUTTON, lambda event,k=key:self.EndModal(k))
+            buttons.Add(btn, 0, wx.ALL, 6)
+        box.Add(buttons, 0, wx.ALIGN_CENTER)
+        self.SetSizerAndFit(box)
+        self.CentreOnParent()
+        self.Bind(wx.EVT_CHAR_HOOK,self.key)
+        self.text.SetFocus()
+
+    def key(self,event):
+        if event.ControlDown() and event.GetKeyCode() in (wx.WXK_RETURN,wx.WXK_NUMPAD_ENTER):
+            self.EndModal(wx.ID_OK)
+        elif event.GetKeyCode()==wx.WXK_ESCAPE:
+            self.EndModal(wx.ID_CANCEL)
+        else:
+            event.Skip()
+
+
+def note_frames(rgb, size, state, number, tick, text):
+    """Keep the original focus visible opposite the caption; split long notes."""
+    w,h = size
+    dc = wx.MemoryDC()
+    font = wx.Font(max(9,min(16,w//55,h//32)),wx.FONTFAMILY_SWISS,wx.FONTSTYLE_NORMAL,wx.FONTWEIGHT_BOLD)
+    sample = wx.Bitmap.FromBuffer(w,h,rgb)
+    dc.SelectObject(sample)
+    dc.SetFont(font)
+    line_height = dc.GetTextExtent('Ágy')[1]+5
+    lines = []
+    for para in ' '.join(text.split()).splitlines():
+        rest = para.strip()
+        while rest:
+            widths = dc.GetPartialTextExtents(rest)
+            count = next((i for i,width in enumerate(widths) if width>w-42),len(rest))
+            if count<len(rest):
+                count = max(1,rest.rfind(' ',0,count+1) if ' ' in rest[:count+1] else count)
+            lines.append(rest[:count])
+            rest = rest[count:].lstrip()
+    dc.SelectObject(wx.NullBitmap)
+    per = max(1,(h//2-24)//line_height-1)
+    first = state and state[2] and state[2][1]>state[1]/2
+    for start in range(0,max(1,len(lines)),per):
+        part = lines[start:start+per]
+        bmp = wx.Bitmap.FromBuffer(w,h,rgb)
+        dc.SelectObject(bmp)
+        try:
+            dc.SetFont(font)
+            height = (1+len(part))*line_height+16
+            y = 6 if first else max(0,h-height-6)
+            dc.SetBrush(wx.Brush('#102033'))
+            dc.SetPen(wx.TRANSPARENT_PEN)
+            dc.DrawRectangle(6,y,w-12,height)
+            dc.SetTextForeground('#ffdf00')
+            dc.DrawText(f'Itt akadtam el – {number}. hibapont – {stamp(tick)}',16,y+8)
+            dc.SetTextForeground('white')
+            for i,line in enumerate(part,1):
+                dc.DrawText(line,16,y+8+i*line_height)
+        finally:
+            dc.SelectObject(wx.NullBitmap)
+        ticks = max(3*FPS, sum(map(len,part))*FPS//15+FPS)
+        yield bytes(bmp.ConvertToImage().GetData()),ticks
+
+
+def save_report(dest,host,written,notes):
+    lines = ['Super Browser – akadálymentességi hibajegyzőkönyv','',
+             f'Webhely: {host}',f'Felvétel időtartama: {stamp(written)}',
+             f'Hibapontok száma: {len(notes)}']
+    for number,(tick,text) in enumerate(notes,1):
+        lines.extend(['',f'{number}. hibapont – {stamp(tick)}',text or 'Itt akadtam el.'])
+    with dest.open('x',encoding='utf-8-sig') as file:
+        file.write('\n'.join(lines)+'\n')
+
+
+
+
 class Movie:
     def __init__(self, owner, page, host, folder, ffmpeg, filename):
         self.filename = filename
         self.owner, self.page, self.host = owner, page, host
         self.token = '_sb' + uuid4().hex
         self.folder, self.ffmpeg = folder, ffmpeg
-        self.frames = queue.Queue(3)
+        self.frames = queue.Queue()
         self.stop_event = threading.Event()
         self.start = time.monotonic()
         self.size = None
-        self.mark_until = 0
+        self.paused = None
+        self.generation = 0
+        self.notes = []
+        self.latest = None
+        self.offset = 0
         self.reason = ''
         self.timer = wx.CallLater(1, self.next_frame)
         threading.Thread(target=self.encode, daemon=False).start()
+
+    def now(self):
+        return (self.paused or time.monotonic()) + self.offset
+
+    def add_note(self, text):
+        tick = max(1,round((self.now()-self.start)*FPS))
+        number = len(self.notes)+1
+        rgb, state = self.latest
+        for data, duration in note_frames(rgb, self.size, state, number, tick, text):
+            self.frames.put_nowait((self.now(),data,duration))
+            self.offset += duration/FPS
+        self.notes.append((tick,text))
 
     def next_frame(self):
         if self.stop_event.is_set():
@@ -235,28 +346,26 @@ class Movie:
             self.stop('Lapváltás vagy oldalváltás miatt leállt.')
             return
         try:
+            generation = self.generation
             self.state = self.owner.script(self.page, TRACK.replace('__TOKEN__',self.token))
-            if not self.stop_event.is_set():
+            if not self.stop_event.is_set() and generation==self.generation:
                 self.timer = wx.CallLater(5000, self.stop, 'A lap nem válaszolt.')
-                Preview(self.page, False, self.receive)
+                Preview(self.page, False, lambda data:self.receive(data,generation))
         except Exception:
             self.stop('A kép lekérése megszakadt.')
 
-    def receive(self, data):
-        if self.stop_event.is_set():
+    def receive(self, data, generation):
+        if generation!=self.generation or self.stop_event.is_set():
             return
         self.timer.Stop()
         if not self.owner.valid(self.page,self.host):
             self.stop('A lap megváltozott.')
             return
         try:
-            if not self.frames.full():
-                state = self.state
-                if time.monotonic() < self.mark_until:
-                    state = list(state or [1,1,None,'',None])
-                    state[3] = 'Itt akadtam el'
-                rgb,self.size = annotate(data,state,self.size)
-                self.frames.put_nowait((time.monotonic(),rgb))
+            if self.frames.qsize()<3:
+                rgb,self.size = annotate(data,self.state,self.size)
+                self.latest = (rgb,self.state)
+                self.frames.put_nowait((self.now(),rgb,0))
             self.timer = wx.CallLater(1000//FPS,self.next_frame)
         except Exception:
             self.stop('A kép feldolgozása megszakadt.')
@@ -266,7 +375,7 @@ class Movie:
             return
         self.timer.Stop()
         self.reason = reason
-        self.end = time.monotonic()
+        self.end = self.now()
         self.stop_event.set()
         if self.page:
             self.page.RunScriptAsync(f'window.{self.token}?.ctrl.abort();delete window.{self.token}')
@@ -278,9 +387,9 @@ class Movie:
             written, last = 0, None
             while True:
                 try:
-                    ts, frame = self.frames.get(timeout=.1)
+                    ts, frame, duration = self.frames.get(timeout=.1)
                 except queue.Empty:
-                    if not self.stop_event.is_set():
+                    if not self.stop_event.is_set() or not self.frames.empty():
                         continue
                     if last is None:
                         raise ValueError()
@@ -300,14 +409,29 @@ class Movie:
                     written += 1
                 if frame is None:
                     break
-                last = frame
+                if duration:
+                    for _ in range(duration):
+                        proc.stdin.write(frame)
+                    written += duration
+                else:
+                    last = frame
             proc.stdin.close()
             if proc.wait(timeout=45) or not tmp.stat().st_size:
                 raise ValueError()
-            dest = self.owner.unique(self.folder,self.filename+'.mp4')
+            dest = self.folder / (self.filename+'.mp4')
+            index = 1
+            while dest.exists() or dest.with_suffix('.txt').exists():
+                index += 1
+                dest = self.folder / f'{self.filename} ({index}).mp4'
             tmp.rename(dest)
             self.saved = dest
             msg = f'{self.reason} Videó mentve. {written/FPS:.1f} másodperc. {dest}'
+            if self.notes:
+                try:
+                    save_report(dest.with_suffix('.txt'),self.host,written,self.notes)
+                    msg += f'. {len(self.notes)} hibapont. A jegyzőkönyv mellette, azonos néven, TXT-ben.'
+                except OSError:
+                    msg += '. A szöveges jegyzőkönyvet nem sikerült menteni.'
         except Exception:
             if proc and proc.poll() is None:
                 proc.kill()
@@ -431,15 +555,44 @@ class Capture:
         if not self.movie or self.movie.stop_event.is_set():
             self.frame.say('Nincs felvétel. Indítás Ctrl+F12.')
             return
-        self.movie.mark_until = time.monotonic()+3
-        self.frame.say('Hely megjelölve. Itt akadtam el.')
+        movie = self.movie
+        if movie.paused is not None:
+            return
+        if not movie.latest:
+            self.frame.say('Még nincs képkocka. Próbáld meg újra.')
+            return
+        movie.timer.Stop()
+        movie.generation += 1
+        movie.paused = time.monotonic()
+        result = 'Jelölés elvetve.'
+        try:
+            with NoteDialog(self.frame) as dlg:
+                answer = dlg.ShowModal()
+                text = dlg.text.GetValue().strip() if answer==wx.ID_OK else ''
+            if movie.stop_event.is_set():
+                return
+            if answer in (wx.ID_OK,wx.ID_APPLY):
+                movie.add_note(text)
+                result = f'{len(movie.notes)}. hibapont hozzáadva.'
+        except Exception:
+            result = 'Nem sikerült hozzáadni a hibapontot.'
+        finally:
+            movie.offset -= time.monotonic()-movie.paused
+            movie.paused = None
+            if not movie.stop_event.is_set():
+                if self.valid(movie.page,movie.host):
+                    movie.page.SetFocus()
+                    movie.timer = wx.CallLater(1,movie.next_frame)
+                    self.frame.say(result+' A felvétel folytatódik.')
+                else:
+                    movie.stop('A lap megváltozott.')
 
     def status(self):
         if self.movie:
             if self.movie.stop_event.is_set():
                 self.frame.say('A videó mentése folyamatban.')
             else:
-                self.frame.say(f'Felvétel folyamatban. {int(time.monotonic()-self.movie.start)} másodperc. Leállítás Ctrl+F12.')
+                self.frame.say(f'Felvétel folyamatban. {int(self.movie.now()-self.movie.start)} másodperc. Leállítás Ctrl+F12.')
         else:
             self.frame.say('Nincs felvétel.'+(' Legutóbbi mentés. '+str(self.last) if self.last else ''))
 
