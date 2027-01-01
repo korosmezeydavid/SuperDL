@@ -33,6 +33,9 @@ _start_spec = importlib.util.spec_from_file_location('_super_browser_start', Pat
 startmod = importlib.util.module_from_spec(_start_spec)
 sys.modules[_start_spec.name] = startmod
 _start_spec.loader.exec_module(startmod)
+_capture_spec = importlib.util.spec_from_file_location('_super_browser_capture', Path(__file__).with_name('capture.py'))
+capturemod = importlib.util.module_from_spec(_capture_spec)
+_capture_spec.loader.exec_module(capturemod)
 
 
 START_DOC = 'data:text/html;charset=utf-8;base64,' + base64.b64encode(
@@ -2603,6 +2606,7 @@ class Browser(wx.Frame):
         self.find_query = ''
         self.find_index = -1
         self.closing = False
+        self.capture = capturemod.Capture(self,script_json,unique_file,safe_filename,media_tool)
         self.start_config = startmod.defaults() if self.private else startmod.config()
         shortcuts = tuple((wx.MOD_ALT, ord(str(i)), f'Alt+{i}', lambda i=i: self.start_favorite(i)) for i in range(1,10)) + (
             (wx.MOD_ALT, 0x24, 'Alt+Home', self.super_start),
@@ -2637,6 +2641,10 @@ class Browser(wx.Frame):
             (wx.MOD_CONTROL, 0x78, 'Ctrl+F9', lambda: self.download_media(mode='mp3')),
             (wx.MOD_CONTROL | wx.MOD_SHIFT, 0x78, 'Ctrl+Shift+F9', lambda: self.download_media(mode='choose')),
             (0, 0x79, 'F10', self.open_command_menu),
+            (wx.MOD_CONTROL, 0x7A, 'Ctrl+F11', self.capture.photo),
+            (wx.MOD_CONTROL | wx.MOD_SHIFT, 0x7A, 'Ctrl+Shift+F11', self.capture.mark),
+            (wx.MOD_CONTROL, 0x7B, 'Ctrl+F12', self.capture.toggle),
+            (wx.MOD_CONTROL | wx.MOD_SHIFT, 0x7B, 'Ctrl+Shift+F12', self.capture.status),
         )
         self.hotkey_ids = [wx.NewIdRef() for _ in shortcuts]
         self.browser_hotkeys = dict(zip(map(int, self.hotkey_ids), shortcuts))
@@ -2923,6 +2931,8 @@ class Browser(wx.Frame):
             wx.CallAfter(self.ProcessWindowEvent, event)
 
     def select_tab(self, index, *, save_address=True):
+        if self.capture.movie and self.tabs.GetPage(index) is not self.capture.movie.page:
+            self.capture.movie.stop('Lapváltás miatt leállt.')
         if save_address and self.page is not None:
             self.page.draft_address = self.bar.GetValue()
         self.tabs.ChangeSelection(index)
@@ -2948,6 +2958,8 @@ class Browser(wx.Frame):
         speak_overview(f'{index + 1}. lap, összesen {count}. {self.page.tab_title}')
 
     def close_tab(self):
+        if self.capture.movie:
+            self.capture.movie.stop('A rögzített lap bezárult.')
         if self.page.opener is None and remember_url(self.current_url):
             self.closed_tabs.append(self.current_url)
             del self.closed_tabs[:-30]
@@ -3014,6 +3026,8 @@ class Browser(wx.Frame):
 
     def on_close(self, event):
         self.closing=True
+        if self.capture.movie:
+            self.capture.movie.stop()
         for _,_,stop in list(self.player_transfers.values()): stop('closed')
         DIAG.info('browser window close')
         self.browsing['session'] = [
@@ -3082,6 +3096,11 @@ class Browser(wx.Frame):
                 ('Megnyitott lapok\tCtrl+Shift+L', self.choose_tab),
             )),
             ('&Eszközök', (
+                ('Weboldal mentése képként…\tCtrl+F11', self.capture.photo),
+                ('Weboldal videófelvételének indítása vagy leállítása\tCtrl+F12', self.capture.toggle),
+                ('Itt akadtam el – jelölés a videón\tCtrl+Shift+F11', self.capture.mark),
+                ('Felvétel állapota és legutóbbi mentés\tCtrl+Shift+F12', self.capture.status),
+                ('Képek és videók mappájának megnyitása', self.capture.open_folder),
                 ('Letöltések…\tCtrl+J', self.show_downloads),
                 ('Sütik…', self.show_cookies),
                 ('Belépések…', self.show_logins),
@@ -3936,6 +3955,14 @@ Ctrl+J: futó és befejezett letöltések. Innen a legutóbbi célmappa is megny
 A mappaválasztásnál mentheted a mappát és a formátumot, így az F9 legközelebb kérdés nélkül indít.
 A Beállítások menüben törölheted a mentett letöltési beállítást.
 A futó állapot a letöltőfolyamatot jelzi. A letöltés sikerét vagy hibáját a folyamat kilépésekor jelzi a böngésző.
+
+Képernyőkép és videó
+Ctrl+F11: a weboldal aktuálisan látható része vagy a teljes betöltött weboldal PNG, JPG vagy JPEG formátumban, a webhely saját mappájában, az oldal címével.
+Ctrl+Shift+F11: az „Itt akadtam el” felirat három másodpercig látható a videón.
+Ctrl+F12: néma MP4 indítása jóváhagyással, újra megnyomva leállítás. A lapon látszó adatok is rákerülnek.
+A videón sárga keret jelöli a webes fókuszt, piros kör a kattintást, felirat a navigációs billentyűket.
+A képernyőolvasó virtuális kurzora nem mindig mozgatja a webes fókuszt. Lapváltás vagy másik webhely megnyitása leállítja a videót.
+Ctrl+Shift+F12: eltelt idő vagy a legutóbbi mentés helye. Az Eszközök menüből megnyitható a Dokumentumok Super Browser mappája.
 
 Műveletsorok
 Az Eszközök menü Segíts az oldalon pontjával megkereshetsz egy gombot, hivatkozást vagy mezőt. Elég a nevének egy része. Ha nincs találat, vagy üresen hagyod a keresőt, az oldal összes elemét listában kapod.
