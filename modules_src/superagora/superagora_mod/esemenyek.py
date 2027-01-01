@@ -53,14 +53,7 @@ def jelez(ablak, kategoria, szoveg, *, csak_itt=False, mindig=False, hanggal=Tru
             mond(ablak, szoveg, mindig=hatterben)
 
 
-def hanguzenet(uzenet):
-    """A szerver ma még nem küld ilyet; a megállapodott jelölést már felismerjük."""
-    return uzenet.get('kind') == 'voice'
-
-
 def uzenet_szoveg(uzenet):
-    if hanguzenet(uzenet):
-        return f"{uzenet['nickname']} hangüzenetet küldött, {ido(uzenet['sentAt'])}"
     return f"{uzenet['nickname']}: {uzenet['body']}"
 
 

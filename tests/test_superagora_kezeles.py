@@ -517,22 +517,19 @@ def test_ugras_az_utolsora_es_valasz_masik_laprol(bent):
     assert bent.draft.GetValue().startswith('@Géza ')
 
 
-def test_tisztitas_helyben_hanguzenet_nelkul_es_visszahozas(bent, tmp_path):
-    frissit(bent, bent.nyers_uzenetek + [uz(4, body='', kind='voice')])
-    assert 'hangüzenet' in bent.history_list.GetString(3)
+def test_tisztitas_helyben_es_visszahozas(bent, tmp_path):
 
     def igen(dialog):
         assert 'visszahozhatod' in dialog.GetChildren()[0].GetLabel().replace('\n', ' ')
-        assert dialog.hang_marad.GetValue()
         return wx.ID_OK
     with patch.object(tisztitas.TisztitasDialog, 'ShowModal', igen), patch.object(client, 'call') as szerver:
         bent._tisztit()
         szerver.assert_not_called()
-    assert [m['id'] for m in bent.messages] == ['4']
+    assert bent.messages == [] and '3 üzenet' in bent.status.GetValue()
     with patch.object(esemenyek, 'uj_uzenetek') as ujak:
         frissit(bent, bent.nyers_uzenetek + [uz(5)])
         assert [m['id'] for m in ujak.call_args.args[1]] == ['5']    # az elrejtett nem „új”
-    assert [m['id'] for m in bent.messages] == ['4', '5']
+    assert [m['id'] for m in bent.messages] == ['5']
     lemez = (tmp_path / 'superagora-elrejtett.json').read_text(encoding='utf-8')
     assert 'Szia' not in lemez and 'Géza' not in lemez and '"sub"' not in lemez
     masik = tisztitas.Elrejtett()
@@ -541,7 +538,7 @@ def test_tisztitas_helyben_hanguzenet_nelkul_es_visszahozas(bent, tmp_path):
     masik.betolt('sub')
     assert masik.azonositok == {'1', '2', '3'}
     bent._visszahoz()
-    assert len(bent.messages) == 5
+    assert len(bent.messages) == 4
 
 
 def test_tisztitas_megse_es_irashiba_semmit_nem_valtoztat(bent):

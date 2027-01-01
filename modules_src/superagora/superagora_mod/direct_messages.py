@@ -3,7 +3,7 @@ import threading
 import wx
 from . import client
 from .kozos import AgoraDialog, Allapot, FOGLALT, SzovegAblak, aktiv, allit, ido, masol, mond
-from .esemenyek import hanguzenet, jelez, uj_uzenetek
+from .esemenyek import jelez, uj_uzenetek
 
 
 class DirectMessagesDialog(AgoraDialog):
@@ -390,7 +390,7 @@ class DirectMessagesDialog(AgoraDialog):
 
     @staticmethod
     def _message_label(message):
-        body = 'hangüzenet' if hanguzenet(message) else ' '.join(message['body'].splitlines())
+        body = ' '.join(message['body'].splitlines())
         return f"{message['nickname']}{' (Te)' if message['mine'] else ''}: {body} – {ido(message['sentAt'])}"
 
     def _mark_read(self, event):

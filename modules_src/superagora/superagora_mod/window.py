@@ -4,11 +4,11 @@ import time
 import wx
 from . import APP_TITLE
 from . import esemenyek, figyelo, settings
-from .esemenyek import hanguzenet, jelez
+from .esemenyek import jelez
 from .kozos import (AllapotMezo, ENTER, FOGLALT, SzovegAblak, allit, helyi_menu, ido, masol,
                     mond, sugo)
 from .session import SavedSession
-from .tisztitas import Elrejtett, TisztitasDialog, torlendok
+from .tisztitas import Elrejtett, TisztitasDialog
 
 CFG = {
     'issuer': 'https://01kxyter05ad0abchy5dvwy1a7.hercules-auth.com',
@@ -304,16 +304,15 @@ class AgoraFrame(wx.Frame):
         if not self.messages:
             self.status.ChangeValue('Nincs mit tisztítani.')
             return
-        dialog = TisztitasDialog(self, self.messages)
+        dialog = TisztitasDialog(self, len(self.messages))
         try:
-            igen, hang_marad = dialog.ShowModal() == wx.ID_OK, dialog.hang_marad.GetValue()
+            igen = dialog.ShowModal() == wx.ID_OK
         finally:
             dialog.Destroy()
         if igen:
-            el = torlendok(self.messages, hang_marad)
             # Ami a szerver 50 üzenetéből már kiesett, azt fölösleges tovább őrizni.
             megvan = {m['id'] for m in self.nyers_uzenetek} & self.elrejtett.azonositok
-            self._elrejtes(megvan | {m['id'] for m in el}, f'Kész, {len(el)} üzenet eltűnt innen.')
+            self._elrejtes(megvan | {m['id'] for m in self.messages}, f'Kész, {len(self.messages)} üzenet eltűnt innen.')
         self._lapra(0, self.history_list)
 
     def _visszahoz(self, event=None):
@@ -907,7 +906,7 @@ class AgoraFrame(wx.Frame):
         selected = self.messages[index]['id'] if 0 <= index < len(self.messages) else None
         self.messages = messages
         allit(self.sender_profile_button, messages, self.history_list)
-        self.history_list.Set([f"{m['nickname']}{' (Te)' if m['mine'] else ''}: {'hangüzenet' if hanguzenet(m) else ' '.join(m['body'].splitlines())} – {ido(m['sentAt'])}" for m in messages])
+        self.history_list.Set([f"{m['nickname']}{' (Te)' if m['mine'] else ''}: {' '.join(m['body'].splitlines())} – {ido(m['sentAt'])}" for m in messages])
         selection = next((i for i, m in enumerate(messages) if m['id'] == selected),
                          0 if selected and messages else len(messages) - 1)
         if selection >= 0:
